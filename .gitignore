@@ -14,3 +14,6 @@ lambda_function.zip
 *.iml
 .vscode/
 .env
+
+# Planes JSON para estimar costos (pueden incluir datos sensibles)
+plan-*.json

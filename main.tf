@@ -1,7 +1,7 @@
 locals {
-  prefix     = "sannacitas-${var.entorno}"
-  production = var.entorno == "prod"
-  https      = var.domain_name != "" && var.hosted_zone_id != ""
+  prefijo     = "sannacitas-${var.entorno}"
+  produccion  = var.entorno == "prod"
+  usar_https  = var.domain_name != "" && var.hosted_zone_id != ""
 }
 
 # Reglas para impedir configuraciones incompletas o inseguras de producción.
@@ -16,7 +16,7 @@ resource "terraform_data" "configuration" {
       error_message = "Configura domain_name y hosted_zone_id juntos."
     }
     precondition {
-      condition     = !local.production || (local.https && var.db_multi_az && var.db_backup_days >= 7 && var.min_tasks >= 2 && var.max_tasks >= var.min_tasks && var.enable_scaling)
+      condition     = !local.produccion || (local.usar_https && var.db_multi_az && var.db_backup_days >= 7 && var.min_tasks >= 2 && var.max_tasks >= var.min_tasks && var.enable_scaling)
       error_message = "Producción requiere HTTPS, RDS Multi-AZ, backups, al menos dos tareas y autoescalado."
     }
     precondition {
@@ -24,7 +24,7 @@ resource "terraform_data" "configuration" {
       error_message = "Configura una identidad SES verificada antes de habilitar notificaciones."
     }
     precondition {
-      condition     = !local.production || !var.deploy_app || (var.app_db_secret_arn != "" && var.operations_email != "" && var.monthly_budget_usd != null && var.enable_notifications)
+      condition     = !local.produccion || !var.deploy_app || (var.app_db_secret_arn != "" && var.operations_email != "" && var.monthly_budget_usd != null && var.enable_notifications)
       error_message = "Antes de activar ECS en producción configura el usuario de BD, alertas, presupuesto y notificaciones."
     }
     precondition {
@@ -36,11 +36,11 @@ resource "terraform_data" "configuration" {
 
 module "network" {
   source         = "./modules/network"
-  prefix         = local.prefix
+  prefix         = local.prefijo
   region         = var.aws_region
-  production     = local.production
+  production     = local.produccion
   app_port       = var.app_port
-  https          = local.https
+  https          = local.usar_https
   domain_name    = var.domain_name
   hosted_zone_id = var.hosted_zone_id
   depends_on     = [terraform_data.configuration]
@@ -48,7 +48,7 @@ module "network" {
 
 module "services" {
   source               = "./modules/services"
-  prefix               = local.prefix
+  prefix               = local.prefijo
   sender_email         = var.sender_email
   operations_email     = var.operations_email
   enable_notifications = var.enable_notifications
@@ -59,9 +59,9 @@ module "services" {
 
 module "application" {
   source            = "./modules/application"
-  prefix            = local.prefix
+  prefix            = local.prefijo
   region            = var.aws_region
-  production        = local.production
+  production        = local.produccion
   app_subnet_ids    = module.network.app_subnet_ids
   db_subnet_ids     = module.network.db_subnet_ids
   app_sg_id         = module.network.app_sg_id

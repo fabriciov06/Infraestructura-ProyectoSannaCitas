@@ -3,8 +3,6 @@ data "aws_availability_zones" "available" {
 }
 locals {
   azs = slice(data.aws_availability_zones.available.names, 0, 2)
-  # Fargate privado: endpoints de interfaz + gateway S3, sin NAT.
-  endpoints = toset(["ecr.api", "ecr.dkr", "logs", "secretsmanager", "sqs"])
 }
 
 resource "aws_vpc" "main" {
@@ -50,8 +48,13 @@ resource "aws_route_table_association" "public" {
   subnet_id      = aws_subnet.public[count.index].id
   route_table_id = aws_route_table.public.id
 }
+# Subredes de aplicación con salida a Internet sin NAT ni PrivateLink.
 resource "aws_route_table" "app" {
   vpc_id = aws_vpc.main.id
+  route {
+    cidr_block = "0.0.0.0/0"
+    gateway_id = aws_internet_gateway.main.id
+  }
 }
 resource "aws_route_table" "db" {
   vpc_id = aws_vpc.main.id
@@ -75,17 +78,12 @@ resource "aws_security_group" "alb" {
 }
 resource "aws_security_group" "app" {
   name        = "${var.prefix}-app"
-  description = "Contenedores privados"
+  description = "Contenedores con entrada exclusiva desde el ALB"
   vpc_id      = aws_vpc.main.id
 }
 resource "aws_security_group" "db" {
   name        = "${var.prefix}-db"
   description = "PostgreSQL privado"
-  vpc_id      = aws_vpc.main.id
-}
-resource "aws_security_group" "endpoints" {
-  name        = "${var.prefix}-endpoints"
-  description = "Acceso HTTPS a servicios privados AWS"
   vpc_id      = aws_vpc.main.id
 }
 resource "aws_vpc_security_group_ingress_rule" "web" {
@@ -125,42 +123,22 @@ resource "aws_vpc_security_group_ingress_rule" "db_from_app" {
   from_port                    = 5432
   to_port                      = 5432
 }
-resource "aws_vpc_security_group_ingress_rule" "endpoint_from_app" {
-  security_group_id            = aws_security_group.endpoints.id
-  referenced_security_group_id = aws_security_group.app.id
-  ip_protocol                  = "tcp"
-  from_port                    = 443
-  to_port                      = 443
+# Solo salida HTTPS a servicios AWS y dependencias de la aplicación.
+resource "aws_vpc_security_group_egress_rule" "salida_https" {
+  security_group_id = aws_security_group.app.id
+  description       = "Salida HTTPS de ECS"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
 }
-resource "aws_vpc_security_group_egress_rule" "app_to_endpoints" {
-  security_group_id            = aws_security_group.app.id
-  referenced_security_group_id = aws_security_group.endpoints.id
-  ip_protocol                  = "tcp"
-  from_port                    = 443
-  to_port                      = 443
-}
-resource "aws_vpc_endpoint" "interface" {
-  for_each            = local.endpoints
-  vpc_id              = aws_vpc.main.id
-  service_name        = "com.amazonaws.${var.region}.${each.value}"
-  vpc_endpoint_type   = "Interface"
-  private_dns_enabled = true
-  subnet_ids          = var.production ? aws_subnet.app[*].id : [aws_subnet.app[0].id]
-  security_group_ids  = [aws_security_group.endpoints.id]
-  tags = { Name = "${var.prefix}-${each.value}" }
-}
+
+# El endpoint gateway de S3 no tiene cargo por hora ni procesamiento.
 resource "aws_vpc_endpoint" "s3" {
   vpc_id            = aws_vpc.main.id
   service_name      = "com.amazonaws.${var.region}.s3"
   vpc_endpoint_type = "Gateway"
   route_table_ids   = [aws_route_table.app.id]
-}
-resource "aws_vpc_security_group_egress_rule" "app_to_s3" {
-  security_group_id = aws_security_group.app.id
-  prefix_list_id    = aws_vpc_endpoint.s3.prefix_list_id
-  ip_protocol       = "tcp"
-  from_port         = 443
-  to_port           = 443
 }
 
 resource "aws_lb" "main" {

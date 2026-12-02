@@ -3,7 +3,7 @@ output "alb_dns_name" {
 }
 
 output "application_url" {
-  value = local.https ? "https://${var.domain_name}" : "http://${module.network.alb_dns_name}"
+  value = local.usar_https ? "https://${var.domain_name}" : "http://${module.network.alb_dns_name}"
 }
 
 output "ecr_repository_url" {

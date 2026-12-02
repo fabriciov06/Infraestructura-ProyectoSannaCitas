@@ -12,7 +12,7 @@ Infraestructura AWS para una plataforma de reserva de citas médicas. El código
 - `providers.tf`: proveedor AWS y estado remoto S3 con bloqueo.
 - `variables.tf`, `outputs.tf`: entradas y resultados.
 - `dev.tfvars`, `prod.tfvars`: configuración por entorno.
-- `modules/network`: VPC, subredes, grupos de seguridad, endpoints, ALB, ACM, DNS y WAF.
+- `modules/network`: VPC, subredes, grupos de seguridad, salida a Internet, endpoint gateway S3, ALB, ACM, DNS y WAF.
 - `modules/application`: ECR, RDS/Secrets Manager, ECS Fargate, IAM y escalado.
 - `modules/services`: SQS/DLQ, Lambda, SES, SNS, CloudWatch y AWS Budgets.
 - `lambda/index.js`: código de procesamiento de correos.
@@ -27,7 +27,8 @@ Infraestructura AWS para una plataforma de reserva de citas médicas. El código
 | RDS | db.t4g.micro Single-AZ | db.t4g.small Multi-AZ |
 | Respaldos PITR | 1 día | 7 días |
 | HTTPS | opcional (solo pruebas HTTP sin datos reales) | obligatorio, TLS 1.3 |
-| Endpoints de interfaz | 1 AZ | 2 AZ |
+| Endpoints de interfaz (PrivateLink) | No | No |
+| Red ECS | Subred pública, IP pública y entrada solo desde ALB | Subred pública, IP pública y entrada solo desde ALB |
 | Logs | 90 días | 90 días |
 
 Clases de RDS, retención de backup y recursos DEV son valores iniciales sujetos a costos y pruebas. Los 400/800 usuarios y tiempos RNF son objetivos, no resultados demostrados.
@@ -65,21 +66,22 @@ Producción requiere un dominio real y zona pública Route 53 existente, delegad
 2. Compilar y publicar la imagen real del frontend/API (o un contenedor de prueba propio) en ECR, usando una etiqueta única; el repositorio es privado e inmutable.
 3. Crear esquema y usuario PostgreSQL con permisos de aplicación mediante acceso privado autorizado y guardar su secreto JSON con claves username/password en Secrets Manager. RDS crea y gestiona el secreto del administrador, separado del usuario de aplicación. DEV permite usar ese secreto temporalmente para pruebas, nunca en producción. Si el secreto de aplicación usa una CMK propia, autorizar kms:Decrypt en el rol de ejecución correspondiente.
 4. Configurar `app_image_tag`, `app_db_secret_arn`, `deploy_app=true`; después de verificar SES, `enable_notifications=true`. Generar y revisar un plan nuevo.
-5. La imagen debe escuchar en APP_PORT (8080 por defecto), exponer GET /health con HTTP 200, servir el portal y API o incorporar su proxy, consumir DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_SSLMODE, DB_POOL_TIMEOUT_MS y SQS_QUEUE_URL. Instalar el certificado CA de RDS y configurar TLS en el cliente PostgreSQL. La rotación de secretos inyectados requiere un nuevo despliegue. Las tareas no tienen salida a Internet; cualquier dependencia externa debe resolverse en la imagen o con acceso privado autorizado.
+5. La imagen debe escuchar en APP_PORT (8080 por defecto), exponer GET /health con HTTP 200, servir el portal y API o incorporar su proxy, consumir DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_SSLMODE, DB_POOL_TIMEOUT_MS y SQS_QUEUE_URL. Instalar el certificado CA de RDS y configurar TLS en el cliente PostgreSQL. La rotación de secretos inyectados requiere un nuevo despliegue. Las tareas tienen IP pública para salida HTTPS mediante Internet Gateway; el grupo de seguridad solo permite entrada desde el ALB y salida a PostgreSQL privado o HTTPS. Usar TLS para las llamadas a servicios AWS.
 
 ## Controles de arquitectura
 
-- ALB en dos subredes públicas; ECS y RDS en subredes privadas diferenciadas. WAF administrado contra XSS/SQLi; no sustituye las validaciones de la API. Route 53 y ACM solo cuando se suministra dominio. Endpoints privados ECR, S3, Logs, Secrets Manager y SQS.
+- ALB y ECS en subredes públicas diferenciadas, distribuidas en dos zonas; RDS en subredes privadas sin ruta a Internet. WAF administrado contra XSS/SQLi; no sustituye las validaciones de la API. Route 53 y ACM solo cuando se suministra dominio. ECR, Logs, Secrets Manager y SQS se alcanzan por HTTPS mediante Internet Gateway; S3 mantiene el endpoint gateway gratuito. No se crean endpoints de interfaz ni NAT Gateway. Esta variante académica reduce costos a cambio de menor aislamiento de ECS; no se considera una arquitectura clínica real validada y no debe usar datos reales. Para producción clínica se recomienda ECS privado.
 - Health check cada 5 s, umbral 2; ECS reemplaza tareas no saludables y tiene circuit breaker con rollback a un despliegue exitoso previo. El primer despliegue no tiene versión estable anterior. Escalado +1 con CPU >70%, -1 con CPU <35% durante cinco minutos. Container Insights y métricas ECS a 60 s.
 - RDS Multi-AZ de producción, cifrado, acceso privado, backups/PITR, protección de eliminación y secreto gestionado. La réplica standby no se usa para lecturas.
 - SQS cifra mensajes, con DLQ tras cinco recepciones; Lambda procesa lotes de uno y devuelve fallos parciales. SES envía correo; SNS alerta a operaciones. El evento solo debe llevar notificationId y email, sin datos clínicos. SQS/Lambda entrega al menos una vez: la deduplicación duradera y el patrón outbox de la API aún deben implementarse; no se garantiza envío exactamente una vez.
 - CloudWatch: logs de ECS, RDS y Lambda durante 90 días; alarma de porcentaje 5xx del backend (>2% por ventana de 5 minutos), errores ALB y mensajes en DLQ. Los permisos de operadores deben limitar eliminación/modificación de logs; la política de operadores de la cuenta no se modifica desde este repositorio.
-- Etiquetas Proyecto, Entorno y ProyectoEntorno. Presupuesto opcional al introducir monto y correo; estimación Infracost y controles Checkov pendientes.
+- Etiquetas Proyecto, Entorno y ProyectoEntorno. Presupuesto opcional al introducir monto y correo; estimación Infracost inicial DEV de USD 147/mes (USD 109 atribuidos al grupo de endpoints); se retiran los de interfaz y debe regenerarse el plan para verificar el ahorro. Se deben considerar IP públicas, ejecución de Fargate y consumo. Checkov pendiente.
 - RNF de bcrypt, sesiones, bloqueos de cuenta, permisos sobre datos, reconexión y consistencia de reservas corresponden a la aplicación real. Los RNF de disponibilidad, latencia, escalado y failover requieren pruebas; no se certifican mediante Terraform.
 
 ## Referencias
 
 - https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html
-- https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html
+- https://docs.aws.amazon.com/AmazonECS/latest/developerguide/networking-outbound.html
+- https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html
 - https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html
 - https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-errorhandling.html

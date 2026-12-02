@@ -1,6 +1,6 @@
 output "app_subnet_ids" {
   value      = aws_subnet.app[*].id
-  depends_on = [aws_vpc_endpoint.interface, aws_vpc_endpoint.s3, aws_route_table_association.app, aws_vpc_security_group_egress_rule.app_to_s3, aws_vpc_security_group_egress_rule.app_to_endpoints, aws_vpc_security_group_ingress_rule.endpoint_from_app]
+  depends_on = [aws_vpc_endpoint.s3, aws_route_table_association.app, aws_vpc_security_group_egress_rule.salida_https]
 }
 output "db_subnet_ids" {
   value      = aws_subnet.db[*].id

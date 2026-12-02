@@ -178,7 +178,7 @@ resource "aws_ecs_service" "app" {
   network_configuration {
     subnets          = var.app_subnet_ids
     security_groups  = [var.app_sg_id]
-    assign_public_ip = false
+    assign_public_ip = true
   }
   load_balancer {
     target_group_arn = var.target_group_arn

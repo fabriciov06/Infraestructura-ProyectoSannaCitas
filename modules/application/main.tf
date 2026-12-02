@@ -1,0 +1,271 @@
+data "aws_partition" "current" {}
+locals {
+  # DEV puede usar temporalmente el secreto administrado por RDS.
+  # PROD exige un secreto distinto con un usuario de aplicación (ver README).
+  db_secret = var.app_db_secret_arn != "" ? var.app_db_secret_arn : aws_db_instance.main.master_user_secret[0].secret_arn
+  scaling    = var.deploy_app && var.enable_scaling
+}
+
+resource "aws_ecr_repository" "app" {
+  name                 = "${var.prefix}-app"
+  image_tag_mutability = "IMMUTABLE"
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+  encryption_configuration {
+    encryption_type = "AES256"
+  }
+}
+resource "aws_ecr_lifecycle_policy" "untagged" {
+  repository = aws_ecr_repository.app.name
+  # Las versiones etiquetadas se conservan para rollback.
+  policy = jsonencode({
+    rules = [{
+      rulePriority = 1
+      description  = "Eliminar imagenes sin etiqueta despues de 14 dias"
+      selection = {
+        tagStatus   = "untagged"
+        countType   = "sinceImagePushed"
+        countUnit   = "days"
+        countNumber = 14
+      }
+      action = { type = "expire" }
+    }]
+  })
+}
+resource "aws_db_subnet_group" "main" {
+  name       = "${var.prefix}-db"
+  subnet_ids = var.db_subnet_ids
+}
+resource "aws_db_instance" "main" {
+  identifier                  = "${var.prefix}-postgres"
+  engine                      = "postgres"
+  engine_version              = "16"
+  instance_class              = var.db_instance_class
+  allocated_storage           = 20
+  max_allocated_storage       = 100
+  storage_type                = "gp3"
+  storage_encrypted           = true
+  db_name                     = "sannacitas"
+  username                    = "sannaadmin"
+  manage_master_user_password = true
+  port                        = 5432
+  db_subnet_group_name        = aws_db_subnet_group.main.name
+  vpc_security_group_ids      = [var.db_sg_id]
+  publicly_accessible         = false
+  multi_az                    = var.db_multi_az
+  backup_retention_period     = var.db_backup_days
+  deletion_protection         = var.production
+  skip_final_snapshot         = !var.production
+  final_snapshot_identifier   = var.production ? "${var.prefix}-final" : null
+  auto_minor_version_upgrade  = true
+  copy_tags_to_snapshot       = true
+  enabled_cloudwatch_logs_exports = ["postgresql", "upgrade"]
+  depends_on = [aws_cloudwatch_log_group.rds]
+}
+resource "aws_cloudwatch_log_group" "rds" {
+  for_each          = toset(["postgresql", "upgrade"])
+  name              = "/aws/rds/instance/${var.prefix}-postgres/${each.value}"
+  retention_in_days = 90
+}
+resource "aws_cloudwatch_log_group" "app" {
+  name              = "/ecs/${var.prefix}"
+  retention_in_days = 90
+}
+resource "aws_ecs_cluster" "main" {
+  name = "${var.prefix}-cluster"
+  setting {
+    name  = "containerInsights"
+    value = "enabled"
+  }
+}
+resource "aws_iam_role" "execution" {
+  name = "${var.prefix}-ecs-execution"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow", Action = "sts:AssumeRole",
+      Principal = { Service = "ecs-tasks.amazonaws.com" }
+    }]
+  })
+}
+resource "aws_iam_role_policy_attachment" "execution" {
+  role       = aws_iam_role.execution.name
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+resource "aws_iam_role_policy" "read_secret" {
+  role = aws_iam_role.execution.id
+  name = "read-db-secret"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = local.db_secret
+    }]
+  })
+}
+resource "aws_iam_role" "task" {
+  name = "${var.prefix}-ecs-task"
+  assume_role_policy = aws_iam_role.execution.assume_role_policy
+}
+resource "aws_iam_role_policy" "send_queue" {
+  name = "send-notifications"
+  role = aws_iam_role.task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow", Action = "sqs:SendMessage", Resource = var.queue_arn
+    }]
+  })
+}
+
+resource "aws_ecs_task_definition" "app" {
+  count                    = var.deploy_app ? 1 : 0
+  family                   = "${var.prefix}-api"
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  cpu                      = tostring(var.task_cpu)
+  memory                   = tostring(var.task_memory)
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.task.arn
+  container_definitions = jsonencode([{
+    name      = "api"
+    image     = "${aws_ecr_repository.app.repository_url}:${var.app_image_tag}"
+    essential = true
+    portMappings = [{
+      containerPort = var.app_port, protocol = "tcp"
+    }]
+    environment = [
+      { name = "APP_PORT", value = tostring(var.app_port) },
+      { name = "APP_ENV", value = var.production ? "prod" : "dev" },
+      { name = "DB_HOST", value = aws_db_instance.main.address },
+      { name = "DB_PORT", value = "5432" },
+      { name = "DB_NAME", value = aws_db_instance.main.db_name },
+      { name = "DB_SSLMODE", value = "verify-full" },
+      { name = "DB_POOL_TIMEOUT_MS", value = "5000" },
+      { name = "SQS_QUEUE_URL", value = var.queue_url },
+      { name = "AWS_REGION", value = var.region }
+    ]
+    secrets = [
+      { name = "DB_USER", valueFrom = "${local.db_secret}:username::" },
+      { name = "DB_PASSWORD", valueFrom = "${local.db_secret}:password::" }
+    ]
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.app.name
+        awslogs-region        = var.region
+        awslogs-stream-prefix = "api"
+      }
+    }
+  }])
+}
+resource "aws_ecs_service" "app" {
+  count                              = var.deploy_app ? 1 : 0
+  name                               = "${var.prefix}-api"
+  cluster                            = aws_ecs_cluster.main.id
+  task_definition                    = aws_ecs_task_definition.app[0].arn
+  launch_type                        = "FARGATE"
+  platform_version                   = "LATEST"
+  desired_count                      = var.min_tasks
+  availability_zone_rebalancing      = "ENABLED"
+  deployment_minimum_healthy_percent = 100
+  deployment_maximum_percent         = 200
+  health_check_grace_period_seconds  = 30
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+  network_configuration {
+    subnets          = var.app_subnet_ids
+    security_groups  = [var.app_sg_id]
+    assign_public_ip = false
+  }
+  load_balancer {
+    target_group_arn = var.target_group_arn
+    container_name   = "api"
+    container_port   = var.app_port
+  }
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
+  depends_on = [aws_iam_role_policy_attachment.execution, aws_iam_role_policy.read_secret, aws_iam_role_policy.send_queue]
+}
+
+# Escalado por pasos: +1 sobre 70%; -1 bajo 35% durante cinco minutos.
+resource "aws_appautoscaling_target" "app" {
+  count              = local.scaling ? 1 : 0
+  min_capacity       = var.min_tasks
+  max_capacity       = var.max_tasks
+  resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.app[0].name}"
+  scalable_dimension = "ecs:service:DesiredCount"
+  service_namespace  = "ecs"
+}
+resource "aws_appautoscaling_policy" "up" {
+  count              = local.scaling ? 1 : 0
+  name               = "${var.prefix}-scale-up"
+  policy_type        = "StepScaling"
+  resource_id        = aws_appautoscaling_target.app[0].resource_id
+  scalable_dimension = aws_appautoscaling_target.app[0].scalable_dimension
+  service_namespace  = "ecs"
+  step_scaling_policy_configuration {
+    adjustment_type         = "ChangeInCapacity"
+    cooldown                = 60
+    metric_aggregation_type = "Average"
+    step_adjustment {
+      metric_interval_lower_bound = 0
+      scaling_adjustment          = 1
+    }
+  }
+}
+resource "aws_appautoscaling_policy" "down" {
+  count              = local.scaling ? 1 : 0
+  name               = "${var.prefix}-scale-down"
+  policy_type        = "StepScaling"
+  resource_id        = aws_appautoscaling_target.app[0].resource_id
+  scalable_dimension = aws_appautoscaling_target.app[0].scalable_dimension
+  service_namespace  = "ecs"
+  step_scaling_policy_configuration {
+    adjustment_type         = "ChangeInCapacity"
+    cooldown                = 300
+    metric_aggregation_type = "Average"
+    step_adjustment {
+      metric_interval_upper_bound = 0
+      scaling_adjustment          = -1
+    }
+  }
+}
+resource "aws_cloudwatch_metric_alarm" "cpu_high" {
+  count               = local.scaling ? 1 : 0
+  alarm_name          = "${var.prefix}-cpu-high"
+  namespace           = "AWS/ECS"
+  metric_name         = "CPUUtilization"
+  statistic           = "Average"
+  period              = 60
+  evaluation_periods  = 1
+  threshold           = 70
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  dimensions = {
+    ClusterName = aws_ecs_cluster.main.name
+    ServiceName = aws_ecs_service.app[0].name
+  }
+  alarm_actions = [aws_appautoscaling_policy.up[0].arn]
+}
+resource "aws_cloudwatch_metric_alarm" "cpu_low" {
+  count               = local.scaling ? 1 : 0
+  alarm_name          = "${var.prefix}-cpu-low"
+  namespace           = "AWS/ECS"
+  metric_name         = "CPUUtilization"
+  statistic           = "Average"
+  period              = 60
+  evaluation_periods  = 5
+  datapoints_to_alarm = 5
+  threshold           = 35
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "notBreaching"
+  dimensions = {
+    ClusterName = aws_ecs_cluster.main.name
+    ServiceName = aws_ecs_service.app[0].name
+  }
+  alarm_actions = [aws_appautoscaling_policy.down[0].arn]
+}

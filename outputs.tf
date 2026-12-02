@@ -1,19 +1,35 @@
 output "alb_dns_name" {
-  description = "URL publica del Balanceador de Carga (ALB) para probar el acceso web"
-  value       = aws_lb.sannacitas_alb.dns_name
+  value = module.network.alb_dns_name
+}
+
+output "application_url" {
+  value = local.https ? "https://${var.domain_name}" : "http://${module.network.alb_dns_name}"
+}
+
+output "ecr_repository_url" {
+  value = module.application.ecr_repository_url
+}
+
+output "ecs_cluster_name" {
+  value = module.application.cluster_name
+}
+
+output "rds_endpoint" {
+  value = module.application.rds_endpoint
+}
+
+output "rds_master_secret_arn" {
+  value = module.application.rds_master_secret_arn
 }
 
 output "sqs_queue_url" {
-  description = "URL de la cola SQS"
-  value       = aws_sqs_queue.cola_notificaciones_citas.id
+  value = module.services.queue_url
 }
 
 output "sns_topic_arn" {
-  description = "ARN del tema SNS"
-  value       = aws_sns_topic.notificaciones_pacientes.arn
+  value = module.services.sns_topic_arn
 }
 
 output "lambda_function_name" {
-  description = "Nombre de la funcion Lambda"
-  value       = aws_lambda_function.procesador_notificaciones.function_name
+  value = module.services.lambda_function_name
 }

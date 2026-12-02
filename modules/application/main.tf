@@ -179,6 +179,13 @@ resource "aws_ecs_service" "app" {
   deployment_maximum_percent         = 200
   health_check_grace_period_seconds  = 30
   wait_for_steady_state               = true
+  enable_ecs_managed_tags             = true
+  propagate_tags                      = "SERVICE"
+  tags = {
+    Service     = "SannaCitas"
+    Environment = var.production ? "Prod" : "Dev"
+    Componente  = "API"
+  }
   deployment_circuit_breaker {
     enable   = true
     rollback = true

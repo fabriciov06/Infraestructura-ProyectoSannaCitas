@@ -11,6 +11,16 @@ resource "aws_vpc" "main" {
   enable_dns_hostnames = true
   tags = { Name = "${var.prefix}-vpc", Componente = "Red" }
 }
+# No se utiliza el grupo predeterminado de la VPC.
+resource "aws_default_security_group" "restringido" {
+  vpc_id = aws_vpc.main.id
+
+  ingress = []
+  egress  = []
+
+  tags = { Name = "${var.prefix}-default-restringido" }
+}
+
 resource "aws_subnet" "public" {
   count                   = 2
   vpc_id                  = aws_vpc.main.id
@@ -96,6 +106,7 @@ resource "aws_vpc_security_group_ingress_rule" "web" {
   to_port           = tonumber(each.value)
 }
 resource "aws_vpc_security_group_egress_rule" "alb_to_app" {
+  description                  = "Salida del ALB hacia la API"
   security_group_id            = aws_security_group.alb.id
   referenced_security_group_id = aws_security_group.app.id
   ip_protocol                  = "tcp"
@@ -103,6 +114,7 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_app" {
   to_port                      = var.app_port
 }
 resource "aws_vpc_security_group_ingress_rule" "app_from_alb" {
+  description                  = "Entrada a la API desde el ALB"
   security_group_id            = aws_security_group.app.id
   referenced_security_group_id = aws_security_group.alb.id
   ip_protocol                  = "tcp"
@@ -110,6 +122,7 @@ resource "aws_vpc_security_group_ingress_rule" "app_from_alb" {
   to_port                      = var.app_port
 }
 resource "aws_vpc_security_group_egress_rule" "app_to_db" {
+  description                  = "Salida de la API hacia PostgreSQL"
   security_group_id            = aws_security_group.app.id
   referenced_security_group_id = aws_security_group.db.id
   ip_protocol                  = "tcp"
@@ -117,6 +130,7 @@ resource "aws_vpc_security_group_egress_rule" "app_to_db" {
   to_port                      = 5432
 }
 resource "aws_vpc_security_group_ingress_rule" "db_from_app" {
+  description                  = "Entrada a PostgreSQL desde la API"
   security_group_id            = aws_security_group.db.id
   referenced_security_group_id = aws_security_group.app.id
   ip_protocol                  = "tcp"
@@ -264,6 +278,25 @@ resource "aws_wafv2_web_acl" "main" {
         metric_name                = rule.value
         sampled_requests_enabled   = false
       }
+    }
+  }
+  # Bloquea patrones de entrada maliciosos conocidos, incluidos los de Log4j.
+  rule {
+    name     = "AWSManagedRulesKnownBadInputsRuleSet"
+    priority = 30
+    override_action {
+      none {}
+    }
+    statement {
+      managed_rule_group_statement {
+        name        = "AWSManagedRulesKnownBadInputsRuleSet"
+        vendor_name = "AWS"
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "KnownBadInputs"
+      sampled_requests_enabled   = false
     }
   }
   visibility_config {

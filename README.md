@@ -76,7 +76,7 @@ Producción requiere un dominio real y zona pública Route 53 existente, delegad
 - RDS Multi-AZ de producción, cifrado, acceso privado, backups/PITR, protección de eliminación y secreto gestionado. La réplica standby no se usa para lecturas.
 - SQS cifra mensajes, con DLQ tras cinco recepciones; Lambda procesa lotes de uno y devuelve fallos parciales. SES envía correo; SNS alerta a operaciones. El evento solo debe llevar notificationId y email, sin datos clínicos. SQS/Lambda entrega al menos una vez: la deduplicación duradera y el patrón outbox de la API aún deben implementarse; no se garantiza envío exactamente una vez.
 - CloudWatch: logs de ECS, RDS y Lambda durante 90 días; alarma de porcentaje 5xx del backend (>2% por ventana de 5 minutos), errores ALB y mensajes en DLQ. Los permisos de operadores deben limitar eliminación/modificación de logs; la política de operadores de la cuenta no se modifica desde este repositorio.
-- Etiquetas Proyecto, Entorno, ProyectoEntorno, Service y Environment. Presupuesto opcional al introducir monto y correo; estimación Infracost inicial DEV de USD 147/mes (USD 109 atribuidos al grupo de endpoints); la segunda estimación DEV dio USD 38/mes para 59 recursos, sin tareas Fargate activas. Se deben considerar IP públicas, ejecución de Fargate y consumo. Checkov pendiente.
+- Etiquetas Proyecto, Entorno, ProyectoEntorno, Service y Environment. Presupuesto opcional al introducir monto y correo; estimación Infracost inicial DEV de USD 147/mes (USD 109 atribuidos al grupo de endpoints); la segunda estimación DEV dio USD 38/mes para 59 recursos, sin tareas Fargate activas. Se deben considerar IP públicas, ejecución de Fargate y consumo. Checkov se ejecutó manualmente: 136 comprobaciones aprobadas, 40 incumplidas y 0 omitidas en la versión inicial de la demostración. El plan con ECS activo estimó USD 47/mes para 62 recursos, antes de los ajustes de seguridad posteriores.
 - RNF de bcrypt, sesiones, bloqueos de cuenta, permisos sobre datos, reconexión y consistencia de reservas corresponden a la aplicación real. Los RNF de disponibilidad, latencia, escalado y failover requieren pruebas; no se certifican mediante Terraform.
 
 ## Guía para la exposición (PowerShell)
@@ -152,6 +152,18 @@ terraform state list
 DEV permite eliminar el repositorio ECR con sus imágenes y RDS sin snapshot final. No destruir el bucket S3 de estado. Si el despliegue quedó incompleto, revisar igualmente el estado y preparar un plan de destrucción; no borrar el estado para ocultar recursos. Comprobar en AWS que no queden ALB, RDS, tareas ECS, repositorios ECR, WAF, secretos, logs ni recursos del proyecto facturables. Revisar Billing posteriormente. Si existían recursos ajenos al estado, no eliminarlos sin autorización.
 
 El entorno PROD tiene protecciones de eliminación y no está destinado a la demostración temporal. Su configuración efectiva requiere dominio, correo y demás parámetros reales.
+
+## Revisión de seguridad
+
+Para repetir la revisión estática, ejecutar desde PowerShell:
+
+```powershell
+docker run --rm -v "${PWD}:/tf:ro" bridgecrew/checkov -d /tf --framework terraform --compact
+```
+
+Se restringe el grupo de seguridad predeterminado de la VPC, se documentan las reglas de acceso, se propagan etiquetas del servicio ECS y se agrega el grupo administrado KnownBadInputs de WAF. Este último puede aumentar el costo mensual; recalcular el plan antes del despliegue.
+
+Los incumplimientos no se ocultan mediante exclusiones. DEV es temporal y usa datos ficticios: HTTP sin dominio, Fargate con IP pública y entrada limitada al ALB, y RDS Single-AZ. PROD requiere dominio y TLS, y configura RDS Multi-AZ; mantiene la variante de red académica. La retención definida es de 90 días, conforme al RNF-29, y los servicios que ya cuentan con cifrado predeterminado no tienen necesariamente claves KMS propias. La DLQ pertenece a SQS, no a la invocación asíncrona directa de Lambda. Lambda no necesita acceso a RDS, por lo que permanece fuera de la VPC. La evaluación de IAM para autenticación RDS, claves KMS propias, trazas, registros de acceso y flujo de red, protección adicional de SNS, firma de código Lambda y demás controles empresariales sigue pendiente; no se declara cumplimiento completo. El análisis estático no distingue siempre recursos condicionales de cada entorno ni demuestra su comportamiento en ejecución.
 
 ## Referencias
 

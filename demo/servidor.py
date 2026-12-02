@@ -3,6 +3,7 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 import psycopg
 
 PUERTO = int(os.getenv("APP_PORT", "8080"))
@@ -25,12 +26,13 @@ class Servidor(BaseHTTPRequestHandler):
                        "application/json; charset=utf-8")
 
     def do_GET(self):
-        if self.path == "/health":
+        ruta = urlsplit(self.path).path
+        if ruta == "/health":
             # La salud del contenedor no depende de una falla transitoria de RDS.
             self.responder_json(200, {"estado": "saludable"})
-        elif self.path == "/":
+        elif ruta == "/":
             self.responder(200, PAGINA, "text/html; charset=utf-8")
-        elif self.path == "/api/estado":
+        elif ruta == "/api/estado":
             if not os.getenv("DB_HOST"):
                 self.responder_json(200, {"api": "operativa", "base_de_datos": "sin configurar (prueba local)"})
                 return

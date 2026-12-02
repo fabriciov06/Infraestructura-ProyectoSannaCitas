@@ -9,6 +9,8 @@ locals {
 resource "aws_ecr_repository" "app" {
   name                 = "${var.prefix}-app"
   image_tag_mutability = "IMMUTABLE"
+  # DEV es temporal: permite eliminar el repositorio junto a las imágenes.
+  force_delete = !var.production
   image_scanning_configuration {
     scan_on_push = true
   }
@@ -72,8 +74,13 @@ resource "aws_cloudwatch_log_group" "app" {
   name              = "/ecs/${var.prefix}"
   retention_in_days = 90
 }
+resource "aws_cloudwatch_log_group" "rendimiento" {
+  name              = "/aws/ecs/containerinsights/${var.prefix}-cluster/performance"
+  retention_in_days = 90
+}
 resource "aws_ecs_cluster" "main" {
   name = "${var.prefix}-cluster"
+  depends_on = [aws_cloudwatch_log_group.rendimiento]
   setting {
     name  = "containerInsights"
     value = "enabled"
@@ -171,6 +178,7 @@ resource "aws_ecs_service" "app" {
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
   health_check_grace_period_seconds  = 30
+  wait_for_steady_state               = true
   deployment_circuit_breaker {
     enable   = true
     rollback = true

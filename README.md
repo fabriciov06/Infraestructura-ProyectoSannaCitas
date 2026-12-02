@@ -4,7 +4,7 @@ UPAO · Infraestructura como Código · Grupo 06
 
 Integrantes: Chafloque Young Alexandra Ximena, Murillo Pérez José, Quevedo Alayo Tatiana Antonella, Vera Tacanga Fabricio Sebastian y Salazar Aguilar Sebastian Jose.
 
-Infraestructura AWS para una plataforma de reserva de citas médicas. El código sigue el informe de arquitectura: dos zonas de disponibilidad, Fargate, PostgreSQL, notificaciones asíncronas y monitoreo. No es el código del sistema clínico.
+Infraestructura AWS para una plataforma de reserva de citas médicas. El código sigue el informe de arquitectura: dos zonas de disponibilidad, Fargate, PostgreSQL, notificaciones asíncronas y monitoreo. Incluye un portal de demostración para comprobar la conectividad, no el sistema clínico completo.
 
 ## Estructura
 
@@ -16,6 +16,7 @@ Infraestructura AWS para una plataforma de reserva de citas médicas. El código
 - `modules/application`: ECR, RDS/Secrets Manager, ECS Fargate, IAM y escalado.
 - `modules/services`: SQS/DLQ, Lambda, SES, SNS, CloudWatch y AWS Budgets.
 - `lambda/index.js`: código de procesamiento de correos.
+- `demo/`: portal de prueba y Dockerfile; `demo.tfvars`: activa el servicio ECS después de publicar la imagen.
 
 ## Entornos
 
@@ -75,8 +76,82 @@ Producción requiere un dominio real y zona pública Route 53 existente, delegad
 - RDS Multi-AZ de producción, cifrado, acceso privado, backups/PITR, protección de eliminación y secreto gestionado. La réplica standby no se usa para lecturas.
 - SQS cifra mensajes, con DLQ tras cinco recepciones; Lambda procesa lotes de uno y devuelve fallos parciales. SES envía correo; SNS alerta a operaciones. El evento solo debe llevar notificationId y email, sin datos clínicos. SQS/Lambda entrega al menos una vez: la deduplicación duradera y el patrón outbox de la API aún deben implementarse; no se garantiza envío exactamente una vez.
 - CloudWatch: logs de ECS, RDS y Lambda durante 90 días; alarma de porcentaje 5xx del backend (>2% por ventana de 5 minutos), errores ALB y mensajes en DLQ. Los permisos de operadores deben limitar eliminación/modificación de logs; la política de operadores de la cuenta no se modifica desde este repositorio.
-- Etiquetas Proyecto, Entorno y ProyectoEntorno. Presupuesto opcional al introducir monto y correo; estimación Infracost inicial DEV de USD 147/mes (USD 109 atribuidos al grupo de endpoints); se retiran los de interfaz y debe regenerarse el plan para verificar el ahorro. Se deben considerar IP públicas, ejecución de Fargate y consumo. Checkov pendiente.
+- Etiquetas Proyecto, Entorno, ProyectoEntorno, Service y Environment. Presupuesto opcional al introducir monto y correo; estimación Infracost inicial DEV de USD 147/mes (USD 109 atribuidos al grupo de endpoints); la segunda estimación DEV dio USD 38/mes para 59 recursos, sin tareas Fargate activas. Se deben considerar IP públicas, ejecución de Fargate y consumo. Checkov pendiente.
 - RNF de bcrypt, sesiones, bloqueos de cuenta, permisos sobre datos, reconexión y consistencia de reservas corresponden a la aplicación real. Los RNF de disponibilidad, latencia, escalado y failover requieren pruebas; no se certifican mediante Terraform.
+
+## Guía para la exposición (PowerShell)
+
+Usar solo DEV, con datos ficticios y con autorización del responsable de AWS. RDS, ALB y las tareas pueden tardar varios minutos en estar disponibles: preparar la infraestructura antes de comenzar la exposición. No hay despliegue automático. No usar PROD para esta prueba.
+
+### 1. Preparación local, sin costos de infraestructura
+
+Abrir Docker Desktop y esperar a que esté iniciado. Ejecutar desde la raíz del repositorio:
+
+```powershell
+docker info
+docker build --platform linux/amd64 -t sannacitas-demo:demo-v1 ./demo
+docker run --rm -p 127.0.0.1:8080:8080 sannacitas-demo:demo-v1
+```
+
+En otra terminal: `Invoke-RestMethod http://localhost:8080/health`. Abrir http://localhost:8080 para comprobar el portal. La base de datos aparecerá sin configurar en la prueba local. Ctrl+C detiene el contenedor local.
+
+### 2. Aprovisionar DEV (solo el responsable de AWS)
+
+Verificar la cuenta, el bucket existente y el inventario de recursos antes de desplegar. Este ejemplo usa el bucket del laboratorio y la región us-east-2.
+
+```powershell
+aws sts get-caller-identity
+terraform init -reconfigure -backend-config="bucket=lab09-sannacitas-tfstate" -backend-config="region=us-east-2" -backend-config="key=sannacitas/dev/terraform.tfstate"
+terraform validate
+terraform plan -var-file=dev.tfvars -out=dev.tfplan
+```
+
+Revisar el plan y los costos. Solo después, si el responsable los aprueba:
+
+```powershell
+terraform apply dev.tfplan
+```
+
+### 3. Publicar la imagen y activar ECS
+
+```powershell
+$repositorio = terraform output -raw ecr_repository_url
+$registro = ($repositorio -split '/')[0]
+aws ecr get-login-password --region us-east-2 | docker login --username AWS --password-stdin $registro
+docker tag sannacitas-demo:demo-v1 "${repositorio}:demo-v1"
+docker push "${repositorio}:demo-v1"
+terraform plan -var-file=dev.tfvars -var-file=demo.tfvars -out=demo.tfplan
+```
+
+El repositorio ECR es inmutable. Si demo-v1 ya existe, reutilizar esa imagen o crear una etiqueta nueva y ajustar demo.tfvars antes de generar el plan. Verificar la estimación de costos del plan con ECS activo antes de aplicar.
+
+```powershell
+terraform apply demo.tfplan
+$url = terraform output -raw application_url
+Invoke-RestMethod "$url/health"
+Invoke-RestMethod "$url/api/estado"
+Start-Process $url
+```
+
+El servicio espera a que ECS quede estable. La ruta /api/estado comprueba una consulta real SELECT 1 por TLS a RDS; usa el secreto de administrador únicamente en DEV. No muestra credenciales ni datos personales. No representa una prueba de carga ni valida todos los RNF.
+
+### 4. Notificaciones (opcional)
+
+Sin correo SES verificado, la asociación SQS-Lambda queda desactivada. Para probar envío real, configurar sender_email en dev.local.tfvars y verificar la identidad SES; si la cuenta está en sandbox, verificar también al destinatario. Luego activar enable_notifications en el mismo archivo y regenerar/aplicar el plan DEV con los archivos dev.tfvars, demo.tfvars y dev.local.tfvars. Confirmar también la suscripción SNS si se configura operations_email. No enviar mensajes a terceros ni usar datos reales.
+
+### 5. Limpieza al terminar (solo el responsable de AWS)
+
+Confirmar que el backend seleccionado sigue siendo DEV. Revisar el plan de destrucción, incluyendo los mismos archivos de variables usados para desplegar. Si se usó dev.local.tfvars, incluirlo también.
+
+```powershell
+terraform plan -destroy -var-file=dev.tfvars -var-file=demo.tfvars -out=eliminar-dev.tfplan
+terraform apply eliminar-dev.tfplan
+terraform state list
+```
+
+DEV permite eliminar el repositorio ECR con sus imágenes y RDS sin snapshot final. No destruir el bucket S3 de estado. Si el despliegue quedó incompleto, revisar igualmente el estado y preparar un plan de destrucción; no borrar el estado para ocultar recursos. Comprobar en AWS que no queden ALB, RDS, tareas ECS, repositorios ECR, WAF, secretos, logs ni recursos del proyecto facturables. Revisar Billing posteriormente. Si existían recursos ajenos al estado, no eliminarlos sin autorización.
+
+El entorno PROD tiene protecciones de eliminación y no está destinado a la demostración temporal. Su configuración efectiva requiere dominio, correo y demás parámetros reales.
 
 ## Referencias
 

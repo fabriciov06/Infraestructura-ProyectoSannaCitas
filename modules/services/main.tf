@@ -119,6 +119,7 @@ resource "aws_lambda_function" "notifications" {
   function_name    = "${var.prefix}-notificaciones"
   role             = aws_iam_role.lambda.arn
   runtime          = "nodejs22.x"
+  architectures    = ["arm64"]
   handler          = "index.handler"
   filename         = data.archive_file.lambda.output_path
   source_code_hash = data.archive_file.lambda.output_base64sha256

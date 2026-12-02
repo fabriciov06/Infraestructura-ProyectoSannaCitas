@@ -17,3 +17,8 @@ lambda_function.zip
 
 # Planes JSON para estimar costos (pueden incluir datos sensibles)
 plan-*.json
+
+# Resultados de herramientas locales
+results.xml
+__pycache__/
+*.pyc

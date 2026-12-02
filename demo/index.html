@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SannaCitas | Demostración</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#f2f7f7;color:#183c40;margin:0}
+header{background:#087f83;color:white;padding:24px} main{max-width:720px;margin:40px auto;padding:24px;background:white;border-radius:12px}
+button{background:#087f83;color:white;border:0;padding:12px 18px;border-radius:6px;font-size:16px;cursor:pointer}
+pre{white-space:pre-wrap;background:#eef4f4;padding:16px;border-radius:6px} small{color:#52696b}
+</style></head>
+<body><header><strong>SannaCitas</strong> | Infraestructura como código</header>
+<main><h1>Portal de demostración</h1><p>Prueba de conectividad del balanceador, ECS Fargate y PostgreSQL.</p>
+<button id="verificar">Verificar conexión</button><pre id="resultado" aria-live="polite">Presiona el botón para consultar la API.</pre>
+<small>Prototipo académico. No registra citas ni utiliza datos de pacientes.</small></main>
+<script>
+document.getElementById("verificar").onclick = async () => {
+ const resultado = document.getElementById("resultado");
+ resultado.textContent = "Consultando...";
+ try {
+  const respuesta = await fetch("/api/estado");
+  const datos = await respuesta.json();
+  resultado.textContent = "API: " + datos.api + "\nBase de datos: " + datos.base_de_datos;
+ } catch {
+  resultado.textContent = "No se pudo contactar con la API.";
+ }
+};
+</script></body></html>

@@ -445,3 +445,144 @@ def cerrar_sesion():
     )
 
     return respuesta
+
+
+
+# Gestion de citas medicas
+
+@app.post("/api/citas")
+def reservar_cita():
+    paciente = obtener_paciente()
+
+    if not paciente:
+        return jsonify({
+            "mensaje": "Debes iniciar sesion"
+        }), 401
+
+    datos = request.get_json(silent=True)
+
+    if not isinstance(datos, dict):
+        return jsonify({"mensaje": "Datos invalidos"}), 400
+
+    horario_id = datos.get("horario_id")
+    motivo = datos.get("motivo", "")
+
+    if type(horario_id) is not int or horario_id <= 0:
+        return jsonify({
+            "mensaje": "Selecciona un horario valido"
+        }), 400
+
+    if not isinstance(motivo, str) or len(motivo) > 250:
+        return jsonify({
+            "mensaje": "Motivo de consulta invalido"
+        }), 400
+
+    with pool.connection() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute("""
+                           INSERT INTO citas (
+                               paciente_id, horario_id, motivo
+                           )
+                           SELECT %s, h.id, %s
+                           FROM horarios h
+                                    JOIN medicos m ON m.id = h.medico_id
+                           WHERE h.id = %s
+                             AND h.inicio > CURRENT_TIMESTAMP
+                             AND m.activo = TRUE
+                               ON CONFLICT (horario_id)
+                           WHERE estado IN ('CONFIRMADA', 'ATENDIDA')
+                               DO NOTHING
+                               RETURNING id, horario_id, estado
+                           """, (
+                               paciente["id"],
+                               motivo.strip(),
+                               horario_id
+                           ))
+
+            cita = cursor.fetchone()
+
+    if not cita:
+        return jsonify({
+            "mensaje": "El horario ya no esta disponible"
+        }), 409
+
+    return jsonify({
+        "mensaje": "Cita reservada correctamente",
+        "cita": cita
+    }), 201
+
+
+@app.get("/api/citas")
+def listar_citas():
+    paciente = obtener_paciente()
+
+    if not paciente:
+        return jsonify({
+            "mensaje": "Debes iniciar sesion"
+        }), 401
+
+    citas = consultar("""
+                      SELECT
+                          c.id,
+                          c.estado,
+                          c.motivo,
+                          c.fecha_reserva,
+                          h.inicio,
+                          h.fin,
+                          m.nombre AS medico,
+                          e.nombre AS especialidad,
+                          s.nombre AS sede,
+                          s.direccion
+                      FROM citas c
+                               JOIN horarios h ON c.horario_id = h.id
+                               JOIN medicos m ON h.medico_id = m.id
+                               JOIN especialidades e ON m.especialidad_id = e.id
+                               JOIN sedes s ON m.sede_id = s.id
+                      WHERE c.paciente_id = %s
+                      ORDER BY h.inicio DESC
+                      """, (paciente["id"],))
+
+    for cita in citas:
+        cita["inicio"] = cita["inicio"].isoformat()
+        cita["fin"] = cita["fin"].isoformat()
+        cita["fecha_reserva"] = cita[
+            "fecha_reserva"
+        ].isoformat()
+
+    return jsonify(citas)
+
+
+@app.patch("/api/citas/<int:cita_id>/cancelar")
+def cancelar_cita(cita_id):
+    paciente = obtener_paciente()
+
+    if not paciente:
+        return jsonify({
+            "mensaje": "Debes iniciar sesion"
+        }), 401
+
+    with pool.connection() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute("""
+                           UPDATE citas AS c
+                           SET estado = 'CANCELADA'
+                               FROM horarios AS h
+                           WHERE c.id = %s
+                             AND c.paciente_id = %s
+                             AND c.horario_id = h.id
+                             AND c.estado = 'CONFIRMADA'
+                             AND h.inicio > CURRENT_TIMESTAMP
+                               RETURNING c.id, c.estado
+                           """, (cita_id, paciente["id"]))
+
+            cita = cursor.fetchone()
+
+    if not cita:
+        return jsonify({
+            "mensaje": "La cita no se puede cancelar"
+        }), 409
+
+    return jsonify({
+        "mensaje": "Cita cancelada correctamente",
+        "cita": cita
+    })

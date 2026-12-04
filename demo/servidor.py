@@ -1,64 +1,177 @@
-"""Demostración académica: portal, salud del contenedor y conexión a RDS."""
-import json
+
 import os
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+
 import psycopg
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool, PoolTimeout
+from flask import Flask, jsonify, send_from_directory, request
 
-PUERTO = int(os.getenv("APP_PORT", "8080"))
-PAGINA = Path(__file__).with_name("index.html").read_bytes()
+app = Flask(__name__, static_folder=None)
+app.json.ensure_ascii = False
 
+BASE_DIR = Path(__file__).resolve().parent
 
-class Servidor(BaseHTTPRequestHandler):
-    def responder(self, estado, contenido, tipo):
-        self.send_response(estado)
-        self.send_header("Content-Type", tipo)
-        self.send_header("Content-Length", str(len(contenido)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.end_headers()
-        self.wfile.write(contenido)
+# Conexion a PostgreSQL
 
-    def responder_json(self, estado, datos):
-        self.responder(estado, json.dumps(datos, ensure_ascii=False).encode("utf-8"),
-                       "application/json; charset=utf-8")
+config_db = {
+    "host": os.environ["DB_HOST"],
+    "port": os.getenv("DB_PORT", "5432"),
+    "dbname": os.environ["DB_NAME"],
+    "user": os.environ["DB_USER"],
+    "password": os.environ["DB_PASSWORD"],
+    "sslmode": os.getenv("DB_SSLMODE", "verify-full"),
+    "connect_timeout": 5,
+    "options": "-c statement_timeout=5000",
+    "row_factory": dict_row
+}
 
-    def do_GET(self):
-        ruta = urlsplit(self.path).path
-        if ruta == "/health":
-            # La salud del contenedor no depende de una falla transitoria de RDS.
-            self.responder_json(200, {"estado": "saludable"})
-        elif ruta == "/":
-            self.responder(200, PAGINA, "text/html; charset=utf-8")
-        elif ruta == "/api/estado":
-            if not os.getenv("DB_HOST"):
-                self.responder_json(200, {"api": "operativa", "base_de_datos": "sin configurar (prueba local)"})
-                return
-            try:
-                with psycopg.connect(
-                    host=os.environ["DB_HOST"],
-                    port=os.getenv("DB_PORT", "5432"),
-                    dbname=os.environ["DB_NAME"],
-                    user=os.environ["DB_USER"],
-                    password=os.environ["DB_PASSWORD"],
-                    sslmode=os.getenv("DB_SSLMODE", "verify-full"),
-                    sslrootcert="/app/rds-ca.pem",
-                    connect_timeout=5,
-                    options="-c statement_timeout=5000",
-                ) as conexion:
-                    with conexion.cursor() as consulta:
-                        consulta.execute("SELECT 1")
-                        consulta.fetchone()
-                self.responder_json(200, {"api": "operativa", "base_de_datos": "conectada"})
-            except (psycopg.Error, KeyError):
-                print("No se pudo comprobar la conexión PostgreSQL.")
-                self.responder_json(503, {"api": "operativa", "base_de_datos": "no disponible"})
-        else:
-            self.responder_json(404, {"mensaje": "Ruta no encontrada"})
+if config_db["sslmode"] == "verify-full":
+    config_db["sslrootcert"] = "/app/rds-ca.pem"
+
+pool = ConnectionPool(
+    kwargs=config_db,
+    min_size=1,
+    max_size=5,
+    timeout=5,
+    open=True
+)
 
 
-if __name__ == "__main__":
-    print(f"Demostración SannaCitas iniciada en el puerto {PUERTO}")
-    ThreadingHTTPServer(("0.0.0.0", PUERTO), Servidor).serve_forever()
+def consultar(sql, parametros=()):
+    with pool.connection() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute(sql, parametros)
+            return cursor.fetchall()
+
+
+@app.errorhandler(psycopg.Error)
+@app.errorhandler(PoolTimeout)
+def error_base_datos(error):
+    app.logger.warning("Error de PostgreSQL: %s",
+                       type(error).__name__)
+    return jsonify({
+        "mensaje": "Base de datos temporalmente no disponible"
+    }), 503
+
+
+@app.after_request
+def encabezados_seguridad(respuesta):
+    respuesta.headers["Cache-Control"] = "no-store"
+    respuesta.headers["X-Content-Type-Options"] = "nosniff"
+    respuesta.headers["X-Frame-Options"] = "DENY"
+    return respuesta
+
+
+# Portal y estado del servicio
+
+@app.get("/")
+def inicio():
+    return send_from_directory(BASE_DIR, "index.html")
+
+
+@app.get("/health")
+def health():
+    return jsonify({"estado": "saludable"})
+
+
+@app.get("/api/estado")
+def estado():
+    consultar("SELECT 1")
+
+    return jsonify({
+        "api": "operativa",
+        "base_de_datos": "conectada"
+    })
+
+
+# Catalogo de sedes
+
+@app.get("/api/sedes")
+def listar_sedes():
+    datos = consultar("""
+                      SELECT id, nombre, direccion
+                      FROM sedes
+                      ORDER BY nombre
+                      """)
+
+    return jsonify(datos)
+
+
+# Catalogo de especialidades
+
+@app.get("/api/especialidades")
+def listar_especialidades():
+    datos = consultar("""
+                      SELECT id, nombre, descripcion
+                      FROM especialidades
+                      ORDER BY nombre
+                      """)
+
+    return jsonify(datos)
+
+
+# Consulta de medicos
+
+@app.get("/api/medicos")
+def listar_medicos():
+    sede_id = request.args.get("sede_id", type=int)
+    especialidad_id = request.args.get(
+        "especialidad_id", type=int
+    )
+
+    sql = """
+          SELECT
+              m.id,
+              m.nombre,
+              s.nombre AS sede,
+              e.nombre AS especialidad,
+              m.sede_id,
+              m.especialidad_id
+          FROM medicos m
+                   JOIN sedes s ON m.sede_id = s.id
+                   JOIN especialidades e
+                        ON m.especialidad_id = e.id
+          WHERE m.activo = TRUE \
+          """
+
+    parametros = []
+
+    if sede_id is not None:
+        sql += " AND m.sede_id = %s"
+        parametros.append(sede_id)
+
+    if especialidad_id is not None:
+        sql += " AND m.especialidad_id = %s"
+        parametros.append(especialidad_id)
+
+    sql += " ORDER BY m.nombre"
+
+    return jsonify(consultar(sql, parametros))
+
+
+# Horarios disponibles por medico
+
+@app.get("/api/horarios/<int:medico_id>")
+def listar_horarios(medico_id):
+    datos = consultar("""
+                      SELECT h.id, h.inicio, h.fin
+                      FROM horarios h
+                               JOIN medicos m ON m.id = h.medico_id
+                      WHERE h.medico_id = %s
+                        AND m.activo = TRUE
+                        AND h.inicio > CURRENT_TIMESTAMP
+                        AND NOT EXISTS (
+                          SELECT 1
+                          FROM citas c
+                          WHERE c.horario_id = h.id
+                            AND c.estado IN ('CONFIRMADA', 'ATENDIDA')
+                      )
+                      ORDER BY h.inicio
+                      """, (medico_id,))
+
+    for horario in datos:
+        horario["inicio"] = horario["inicio"].isoformat()
+        horario["fin"] = horario["fin"].isoformat()
+
+    return jsonify(datos)

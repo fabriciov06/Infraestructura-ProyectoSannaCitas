@@ -586,3 +586,15 @@ def cancelar_cita(cita_id):
         "mensaje": "Cita cancelada correctamente",
         "cita": cita
     })
+
+
+# Recursos del frontend
+
+@app.get("/styles.css")
+def estilos():
+    return send_from_directory(BASE_DIR, "styles.css")
+
+
+@app.get("/app.js")
+def javascript():
+    return send_from_directory(BASE_DIR, "app.js")

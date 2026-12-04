@@ -1,27 +1,349 @@
-<!doctype html>
+
+<!DOCTYPE html>
 <html lang="es">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SannaCitas | Demostración</title>
-<style>
-body{font-family:system-ui,sans-serif;background:#f2f7f7;color:#183c40;margin:0}
-header{background:#087f83;color:white;padding:24px} main{max-width:720px;margin:40px auto;padding:24px;background:white;border-radius:12px}
-button{background:#087f83;color:white;border:0;padding:12px 18px;border-radius:6px;font-size:16px;cursor:pointer}
-pre{white-space:pre-wrap;background:#eef4f4;padding:16px;border-radius:6px} small{color:#52696b}
-</style></head>
-<body><header><strong>SannaCitas</strong> | Infraestructura como código</header>
-<main><h1>Portal de demostración</h1><p>Prueba de conectividad del balanceador, ECS Fargate y PostgreSQL.</p>
-<button id="verificar">Verificar conexión</button><pre id="resultado" aria-live="polite">Presiona el botón para consultar la API.</pre>
-<small>Prototipo académico. No registra citas ni utiliza datos de pacientes.</small></main>
-<script>
-document.getElementById("verificar").onclick = async () => {
- const resultado = document.getElementById("resultado");
- resultado.textContent = "Consultando...";
- try {
-  const respuesta = await fetch("/api/estado");
-  const datos = await respuesta.json();
-  resultado.textContent = "API: " + datos.api + "\nBase de datos: " + datos.base_de_datos;
- } catch {
-  resultado.textContent = "No se pudo contactar con la API.";
- }
-};
-</script></body></html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>SannaCitas | Portal del paciente</title>
+
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+</head>
+
+<body>
+
+<!-- Acceso al sistema -->
+
+<section id="vista-acceso" class="acceso">
+
+    <div class="acceso-presentacion">
+        <div class="marca">sanna<span>Citas</span></div>
+
+        <p class="etiqueta">PORTAL DEL PACIENTE</p>
+
+        <h1>Tu salud,<br>nuestra prioridad.</h1>
+
+        <p>
+            Reserva tus citas médicas de manera rápida,
+            sencilla y desde cualquier lugar.
+        </p>
+
+        <div class="beneficios">
+            <p>✓ Atención en distintas sedes</p>
+            <p>✓ Consulta de médicos y especialidades</p>
+            <p>✓ Gestión digital de tus citas</p>
+        </div>
+
+        <small>Proyecto académico - UPAO 2026</small>
+    </div>
+
+    <div class="acceso-formulario">
+
+        <div class="tarjeta-login">
+
+            <form id="form-login">
+
+                <h2>Bienvenido</h2>
+                <p>Inicia sesión para gestionar tus citas.</p>
+
+                <label for="login-email">Correo electrónico</label>
+                <input id="login-email"
+                       type="email"
+                       autocomplete="email"
+                       placeholder="correo@ejemplo.com"
+                       required>
+
+                <label for="login-password">Contraseña</label>
+                <input id="login-password"
+                       type="password"
+                       autocomplete="current-password"
+                       placeholder="Ingresa tu contraseña"
+                       required>
+
+                <button class="btn-primary" type="submit">
+                    Iniciar sesión
+                </button>
+
+                <p class="texto-centro">
+                    ¿No tienes una cuenta?
+                    <button id="mostrar-registro"
+                            class="btn-link"
+                            type="button">
+                        Regístrate
+                    </button>
+                </p>
+
+            </form>
+
+            <form id="form-registro" hidden>
+
+                <h2>Crea tu cuenta</h2>
+                <p>Completa tus datos para comenzar.</p>
+
+                <label for="registro-nombre">Nombre completo</label>
+                <input id="registro-nombre"
+                       type="text"
+                       maxlength="100"
+                       required>
+
+                <label for="registro-email">Correo electrónico</label>
+                <input id="registro-email"
+                       type="email"
+                       maxlength="150"
+                       required>
+
+                <label for="registro-telefono">Teléfono</label>
+                <input id="registro-telefono"
+                       type="tel"
+                       maxlength="20">
+
+                <label for="registro-password">Contraseña</label>
+                <input id="registro-password"
+                       type="password"
+                       autocomplete="new-password"
+                       minlength="8"
+                       required>
+
+                <button class="btn-primary" type="submit">
+                    Crear cuenta
+                </button>
+
+                <p class="texto-centro">
+                    ¿Ya tienes una cuenta?
+                    <button id="mostrar-login"
+                            class="btn-link"
+                            type="button">
+                        Inicia sesión
+                    </button>
+                </p>
+
+            </form>
+
+            <p id="mensaje-acceso" role="status"></p>
+
+        </div>
+
+    </div>
+
+</section>
+
+
+<!-- Portal del paciente -->
+
+<div id="vista-portal" class="portal" hidden>
+
+    <aside class="sidebar">
+
+        <div class="marca">sanna<span>Citas</span></div>
+
+        <p class="menu-titulo">MENÚ PRINCIPAL</p>
+
+        <nav>
+            <button class="nav-item activo" data-vista="inicio">
+                Inicio
+            </button>
+
+            <button class="nav-item" data-vista="reservar">
+                Reservar cita
+            </button>
+
+            <button class="nav-item" data-vista="citas">
+                Mis citas
+            </button>
+
+            <button class="nav-item" data-vista="perfil">
+                Mi perfil
+            </button>
+        </nav>
+
+        <button id="btn-logout" class="btn-logout">
+            Cerrar sesión
+        </button>
+
+    </aside>
+
+    <main class="contenido">
+
+        <header class="cabecera">
+
+            <div>
+                <p>Portal del paciente</p>
+                <h2 id="saludo-paciente">Bienvenido</h2>
+            </div>
+
+            <div class="avatar" id="avatar-paciente">P</div>
+
+        </header>
+
+        <div id="mensaje-portal" role="status" hidden></div>
+
+
+        <!-- Inicio -->
+
+        <section id="seccion-inicio" class="seccion">
+
+            <div class="banner">
+                <p>BIENVENIDO A SANNACITAS</p>
+
+                <h1>Tu salud es lo primero</h1>
+
+                <p>
+                    Encuentra a tu especialista y reserva
+                    tu próxima cita médica.
+                </p>
+
+                <button id="btn-reservar-inicio"
+                        class="btn-blanco">
+                    Reservar una cita
+                </button>
+            </div>
+
+            <div class="estadisticas">
+
+                <article class="tarjeta-stat">
+                    <span>Sedes médicas</span>
+                    <strong id="total-sedes">--</strong>
+                </article>
+
+                <article class="tarjeta-stat">
+                    <span>Especialidades</span>
+                    <strong id="total-especialidades">--</strong>
+                </article>
+
+                <article class="tarjeta-stat">
+                    <span>Médicos disponibles</span>
+                    <strong id="total-medicos">--</strong>
+                </article>
+
+                <article class="tarjeta-stat">
+                    <span>Mis próximas citas</span>
+                    <strong id="total-citas">--</strong>
+                </article>
+
+            </div>
+
+            <div class="panel">
+                <h2>Próximas citas</h2>
+                <div id="proximas-citas"></div>
+            </div>
+
+        </section>
+
+
+        <!-- Reserva de citas -->
+
+        <section id="seccion-reservar" class="seccion" hidden>
+
+            <h1>Reserva tu cita</h1>
+
+            <p>Selecciona una sede y encuentra a tu especialista.</p>
+
+            <div class="panel">
+
+                <div class="filtros">
+
+                    <div>
+                        <label for="filtro-sede">Sede médica</label>
+                        <select id="filtro-sede">
+                            <option value="">Todas las sedes</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label for="filtro-especialidad">
+                            Especialidad
+                        </label>
+                        <select id="filtro-especialidad">
+                            <option value="">Todas</option>
+                        </select>
+                    </div>
+
+                    <button id="btn-buscar" class="btn-primary">
+                        Buscar médicos
+                    </button>
+
+                </div>
+
+            </div>
+
+            <h2>Especialistas disponibles</h2>
+
+            <div id="lista-medicos" class="grid-medicos"></div>
+
+            <div id="panel-horarios" class="panel" hidden>
+
+                <h2 id="titulo-horarios">Horarios disponibles</h2>
+
+                <div id="lista-horarios"></div>
+
+                <form id="form-reserva">
+
+                    <input id="horario-seleccionado" type="hidden">
+
+                    <label for="motivo">
+                        Motivo de consulta (opcional)
+                    </label>
+
+                    <textarea id="motivo"
+                              maxlength="250"
+                              placeholder="Describe el motivo de tu cita">
+                    </textarea>
+
+                    <button id="btn-confirmar"
+                            class="btn-primary"
+                            type="submit"
+                            disabled>
+                        Confirmar reserva
+                    </button>
+
+                </form>
+
+            </div>
+
+        </section>
+
+
+        <!-- Historial de citas -->
+
+        <section id="seccion-citas" class="seccion" hidden>
+
+            <h1>Mis citas</h1>
+
+            <p>Consulta y administra tus reservas médicas.</p>
+
+            <div id="lista-citas"></div>
+
+        </section>
+
+
+        <!-- Perfil -->
+
+        <section id="seccion-perfil" class="seccion" hidden>
+
+            <h1>Mi perfil</h1>
+
+            <div class="panel">
+                <h2>Información personal</h2>
+
+                <p>Nombre: <strong id="perfil-nombre"></strong></p>
+
+                <p>Correo: <strong id="perfil-email"></strong></p>
+
+                <p>Teléfono: <strong id="perfil-telefono"></strong></p>
+            </div>
+
+        </section>
+
+        <footer>
+            SannaCitas © 2026 · Proyecto académico UPAO
+            · Utilizar únicamente datos ficticios.
+        </footer>
+
+    </main>
+
+</div>
+
+</body>
+</html>

@@ -10,6 +10,8 @@ RUN pip install --no-cache-dir -r requirements.txt \
 
 COPY servidor.py .
 COPY index.html .
+COPY styles.css .
+COPY app.js .
 
 USER 10001:10001
 

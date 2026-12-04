@@ -12,6 +12,8 @@ COPY servidor.py .
 COPY index.html .
 COPY styles.css .
 COPY app.js .
+COPY database.sql .
+COPY init_db.py .
 
 USER 10001:10001
 
@@ -19,4 +21,4 @@ ENV PYTHONUNBUFFERED=1
 
 EXPOSE 8080
 
-CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "4", "--no-control-socket", "servidor:app"]
+CMD ["sh", "-c", "python init_db.py && exec gunicorn --bind 0.0.0.0:8080 --workers 1 --threads 4 --no-control-socket servidor:app"]

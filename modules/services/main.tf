@@ -46,8 +46,17 @@ resource "aws_sns_topic_policy" "alerts" {
         Sid       = "AccountAdministration"
         Effect    = "Allow"
         Principal = { AWS = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root" }
-        Action    = "sns:*"
-        Resource  = aws_sns_topic.alerts.arn
+        Action = [
+          "sns:GetTopicAttributes",
+          "sns:SetTopicAttributes",
+          "sns:AddPermission",
+          "sns:RemovePermission",
+          "sns:DeleteTopic",
+          "sns:Subscribe",
+          "sns:ListSubscriptionsByTopic",
+          "sns:Publish"
+        ]
+        Resource = aws_sns_topic.alerts.arn
       },
       {
         Sid       = "CloudWatchPublish"
@@ -82,7 +91,7 @@ resource "aws_iam_role" "lambda" {
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect = "Allow", Action = "sts:AssumeRole",
+      Effect    = "Allow", Action = "sts:AssumeRole",
       Principal = { Service = "lambda.amazonaws.com" }
     }]
   })
@@ -94,18 +103,18 @@ resource "aws_iam_role_policy" "lambda" {
     Version = "2012-10-17"
     Statement = concat([
       {
-        Effect = "Allow"
-        Action = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "${aws_cloudwatch_log_group.lambda.arn}:*"
       },
       {
-        Effect = "Allow"
-        Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"]
+        Effect   = "Allow"
+        Action   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"]
         Resource = aws_sqs_queue.notifications.arn
       }
       ], var.sender_email != "" ? [{
-        Effect = "Allow"
-        Action = ["ses:SendEmail"]
+        Effect   = "Allow"
+        Action   = ["ses:SendEmail"]
         Resource = aws_ses_email_identity.sender[0].arn
     }] : [])
   })

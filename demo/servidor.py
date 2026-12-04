@@ -1,4 +1,7 @@
-
+import bcrypt
+import hashlib
+import secrets
+import re
 import os
 from pathlib import Path
 
@@ -175,3 +178,270 @@ def listar_horarios(medico_id):
         horario["fin"] = horario["fin"].isoformat()
 
     return jsonify(datos)
+
+
+# Autenticacion de pacientes
+
+app.config["MAX_CONTENT_LENGTH"] = 32 * 1024
+
+COOKIE_SESION = "sanna_sesion"
+COOKIE_SEGURA = os.getenv("APP_ENV", "dev") == "prod"
+
+HASH_PRUEBA = bcrypt.hashpw(
+    secrets.token_bytes(32),
+    bcrypt.gensalt(rounds=12)
+)
+
+
+def hash_token(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def obtener_paciente():
+    token = request.cookies.get(COOKIE_SESION)
+
+    if not token:
+        return None
+
+    with pool.connection() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute("""
+                           UPDATE sesiones AS s
+                           SET ultima_actividad = CURRENT_TIMESTAMP
+                               FROM pacientes AS p
+                           WHERE s.token_hash = %s
+                             AND s.paciente_id = p.id
+                             AND s.expira_en > CURRENT_TIMESTAMP
+                             AND s.ultima_actividad >
+                               CURRENT_TIMESTAMP - INTERVAL '30 minutes'
+                               RETURNING p.id, p.nombre, p.email, p.telefono
+                           """, (hash_token(token),))
+
+            return cursor.fetchone()
+
+
+@app.post("/api/registro")
+def registrar_paciente():
+    datos = request.get_json(silent=True)
+
+    if not isinstance(datos, dict):
+        return jsonify({"mensaje": "Datos invalidos"}), 400
+
+    nombre = datos.get("nombre", "")
+    email = datos.get("email", "")
+    password = datos.get("password", "")
+    telefono = datos.get("telefono", "")
+
+    if not all(isinstance(v, str) for v in (
+            nombre, email, password, telefono
+    )):
+        return jsonify({"mensaje": "Datos invalidos"}), 400
+
+    nombre = nombre.strip()
+    email = email.strip().lower()
+    telefono = telefono.strip()
+
+    if not 3 <= len(nombre) <= 100:
+        return jsonify({
+            "mensaje": "Ingresa un nombre valido"
+        }), 400
+
+    if len(email) > 150 or not re.fullmatch(
+            r"[^@\s]+@[^@\s]+\.[^@\s]+", email
+    ):
+        return jsonify({"mensaje": "Correo invalido"}), 400
+
+    if len(password) < 8 or len(password.encode("utf-8")) > 72:
+        return jsonify({
+            "mensaje": "Contrasena invalida"
+        }), 400
+
+    if len(telefono) > 20:
+        return jsonify({"mensaje": "Telefono invalido"}), 400
+
+    password_hash = bcrypt.hashpw(
+        password.encode("utf-8"),
+        bcrypt.gensalt(rounds=12)
+    ).decode("utf-8")
+
+    with pool.connection() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute("""
+                           INSERT INTO pacientes (
+                               nombre, email, password_hash, telefono
+                           )
+                           VALUES (%s, %s, %s, %s)
+                               ON CONFLICT (email) DO NOTHING
+                RETURNING id, nombre, email
+                           """, (
+                               nombre, email, password_hash, telefono
+                           ))
+
+            paciente = cursor.fetchone()
+
+    if not paciente:
+        return jsonify({
+            "mensaje": "El correo ya esta registrado"
+        }), 409
+
+    return jsonify({
+        "mensaje": "Paciente registrado correctamente",
+        "paciente": paciente
+    }), 201
+
+
+@app.post("/api/login")
+def iniciar_sesion():
+    datos = request.get_json(silent=True)
+
+    if not isinstance(datos, dict):
+        return jsonify({"mensaje": "Datos invalidos"}), 400
+
+    email = datos.get("email", "")
+    password = datos.get("password", "")
+
+    if not isinstance(email, str) or not isinstance(password, str):
+        return jsonify({"mensaje": "Datos invalidos"}), 400
+
+    email = email.strip().lower()
+    password_bytes = password.encode("utf-8")
+
+    if not email or not 1 <= len(password_bytes) <= 72:
+        return jsonify({"mensaje": "Credenciales invalidas"}), 401
+
+    mensaje_error = {
+        "mensaje": "Credenciales invalidas o cuenta bloqueada"
+    }
+
+    with pool.connection() as conexion:
+        with conexion.cursor() as cursor:
+            cursor.execute("""
+                           SELECT id, nombre, email, password_hash,
+                                  intentos_fallidos, bloqueado_hasta,
+                                  bloqueado_hasta > CURRENT_TIMESTAMP
+                                      AS bloqueado
+                           FROM pacientes
+                           WHERE email = %s
+                               FOR UPDATE
+                           """, (email,))
+
+            paciente = cursor.fetchone()
+
+            if not paciente:
+                bcrypt.checkpw(password_bytes, HASH_PRUEBA)
+                return jsonify(mensaje_error), 401
+
+            if paciente["bloqueado"]:
+                return jsonify(mensaje_error), 401
+
+            password_correcta = bcrypt.checkpw(
+                password_bytes,
+                paciente["password_hash"].encode("utf-8")
+            )
+
+            if not password_correcta:
+                if paciente["bloqueado_hasta"] is not None:
+                    fallos = 1
+                else:
+                    fallos = paciente["intentos_fallidos"] + 1
+
+                cursor.execute("""
+                               UPDATE pacientes
+                               SET intentos_fallidos = %s,
+                                   bloqueado_hasta = CASE
+                                                         WHEN %s >= 5
+                                                             THEN CURRENT_TIMESTAMP
+                                                             + INTERVAL '15 minutes'
+                                   ELSE NULL
+                               END
+                               WHERE id = %s
+                               """, (fallos, fallos, paciente["id"]))
+
+                return jsonify(mensaje_error), 401
+
+            cursor.execute("""
+                           UPDATE pacientes
+                           SET intentos_fallidos = 0,
+                               bloqueado_hasta = NULL
+                           WHERE id = %s
+                           """, (paciente["id"],))
+
+            token_anterior = request.cookies.get(COOKIE_SESION)
+
+            if token_anterior:
+                cursor.execute("""
+                               DELETE FROM sesiones
+                               WHERE token_hash = %s
+                               """, (hash_token(token_anterior),))
+
+            token = secrets.token_urlsafe(32)
+
+            cursor.execute("""
+                           INSERT INTO sesiones (
+                               token_hash, paciente_id, expira_en
+                           )
+                           VALUES (
+                                      %s, %s,
+                                      CURRENT_TIMESTAMP + INTERVAL '24 hours'
+                                  )
+                           """, (hash_token(token), paciente["id"]))
+
+    respuesta = jsonify({
+        "mensaje": "Sesion iniciada correctamente",
+        "paciente": {
+            "id": paciente["id"],
+            "nombre": paciente["nombre"],
+            "email": paciente["email"]
+        }
+    })
+
+    respuesta.set_cookie(
+        COOKIE_SESION,
+        token,
+        max_age=86400,
+        httponly=True,
+        secure=COOKIE_SEGURA,
+        samesite="Strict",
+        path="/"
+    )
+
+    return respuesta
+
+
+@app.get("/api/perfil")
+def obtener_perfil():
+    paciente = obtener_paciente()
+
+    if not paciente:
+        return jsonify({
+            "mensaje": "Sesion no valida o expirada"
+        }), 401
+
+    return jsonify(paciente)
+
+
+@app.post("/api/logout")
+def cerrar_sesion():
+    token = request.cookies.get(COOKIE_SESION)
+
+    if token:
+        with pool.connection() as conexion:
+            with conexion.cursor() as cursor:
+                cursor.execute("""
+                               DELETE FROM sesiones
+                               WHERE token_hash = %s
+                               """, (hash_token(token),))
+
+    respuesta = jsonify({
+        "mensaje": "Sesion cerrada correctamente"
+    })
+
+    respuesta.delete_cookie(
+        COOKIE_SESION,
+        path="/",
+        secure=COOKIE_SEGURA,
+        httponly=True,
+        samesite="Strict"
+    )
+
+    return respuesta

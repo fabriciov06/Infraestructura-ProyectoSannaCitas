@@ -19,8 +19,8 @@ provider "aws" {
   region = var.aws_region
   default_tags {
     tags = {
-      Proyecto = "SannaCitas"
-      Entorno  = var.entorno
+      Proyecto        = "SannaCitas"
+      Entorno         = var.entorno
       ProyectoEntorno = "sannacitas-${var.entorno}"
       Service         = "SannaCitas"
       Environment     = var.entorno == "prod" ? "Prod" : "Dev"

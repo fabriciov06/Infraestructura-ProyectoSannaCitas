@@ -10,7 +10,7 @@ output "app_sg_id" {
   value = aws_security_group.app.id
 }
 output "db_sg_id" {
-  value = aws_security_group.db.id
+  value      = aws_security_group.db.id
   depends_on = [aws_vpc_security_group_ingress_rule.db_from_app, aws_vpc_security_group_egress_rule.app_to_db]
 }
 output "target_group_arn" {

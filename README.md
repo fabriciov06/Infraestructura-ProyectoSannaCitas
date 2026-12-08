@@ -16,7 +16,12 @@ Infraestructura AWS para una plataforma de reserva de citas médicas. El código
 - `modules/application`: ECR, RDS/Secrets Manager, ECS Fargate, IAM y escalado.
 - `modules/services`: SQS/DLQ, Lambda, SES, SNS, CloudWatch y AWS Budgets.
 - `lambda/index.js`: código de procesamiento de correos.
-- `demo/`: portal de prueba y Dockerfile; `demo.tfvars`: activa el servicio ECS después de publicar la imagen.
+- `backend/`: API REST desarrollada en Python y Flask, conexión a PostgreSQL, autenticación, gestión de citas y notificaciones.
+- `frontend/`: portal web de pacientes desarrollado con HTML, CSS y JavaScript.
+- `tests/`: pruebas unitarias de la aplicación.
+- `Dockerfile`: construcción de la imagen que integra el frontend y backend.
+- `.dockerignore`: exclusión de archivos innecesarios y sensibles del contexto de Docker.
+- `demo.tfvars`: activa el servicio ECS después de publicar la imagen.
 
 ## Entornos
 
@@ -89,7 +94,7 @@ Abrir Docker Desktop y esperar a que esté iniciado. Ejecutar desde la raíz del
 
 ```powershell
 docker info
-docker build --platform linux/amd64 -t sannacitas-demo:demo-v1 ./demo
+docker build --platform linux/amd64 -t sannacitas-demo:demo-v1 .
 docker run --rm -p 127.0.0.1:8080:8080 sannacitas-demo:demo-v1
 ```
 

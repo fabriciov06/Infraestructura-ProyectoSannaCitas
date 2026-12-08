@@ -1,3 +1,4 @@
+
 import bcrypt
 import hashlib
 import secrets
@@ -14,6 +15,8 @@ app = Flask(__name__, static_folder=None)
 app.json.ensure_ascii = False
 
 BASE_DIR = Path(__file__).resolve().parent
+FRONTEND_DIR = BASE_DIR.parent / "frontend"
+
 
 # Conexion a PostgreSQL
 
@@ -70,7 +73,7 @@ def encabezados_seguridad(respuesta):
 
 @app.get("/")
 def inicio():
-    return send_from_directory(BASE_DIR, "index.html")
+    return send_from_directory(FRONTEND_DIR, "index.html")
 
 
 @app.get("/health")
@@ -272,7 +275,7 @@ def registrar_paciente():
                            )
                            VALUES (%s, %s, %s, %s)
                                ON CONFLICT (email) DO NOTHING
-                RETURNING id, nombre, email
+                           RETURNING id, nombre, email
                            """, (
                                nombre, email, password_hash, telefono
                            ))
@@ -447,7 +450,6 @@ def cerrar_sesion():
     return respuesta
 
 
-
 # Gestion de citas medicas
 
 @app.post("/api/citas")
@@ -598,9 +600,9 @@ def cancelar_cita(cita_id):
 
 @app.get("/styles.css")
 def estilos():
-    return send_from_directory(BASE_DIR, "styles.css")
+    return send_from_directory(FRONTEND_DIR, "styles.css")
 
 
 @app.get("/app.js")
 def javascript():
-    return send_from_directory(BASE_DIR, "app.js")
+    return send_from_directory(FRONTEND_DIR, "app.js")

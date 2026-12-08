@@ -91,3 +91,7 @@ variable "enable_notifications" {
   type        = bool
   default     = false
 }
+variable "sns_topic_arn" {
+  description = "ARN del tema SNS para alertas operativas"
+  type        = string
+}

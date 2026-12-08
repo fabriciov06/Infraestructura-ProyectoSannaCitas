@@ -82,6 +82,7 @@ module "application" {
   db_multi_az          = var.db_multi_az
   db_backup_days       = var.db_backup_days
   enable_notifications = var.enable_notifications
+  sns_topic_arn        = module.services.sns_topic_arn
 }
 
 

@@ -14,6 +14,7 @@ COPY styles.css .
 COPY app.js .
 COPY database.sql .
 COPY init_db.py .
+COPY notificaciones.py .
 
 USER 10001:10001
 

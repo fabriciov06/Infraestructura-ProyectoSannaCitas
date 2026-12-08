@@ -85,3 +85,9 @@ variable "db_multi_az" {
 variable "db_backup_days" {
   type = number
 }
+
+variable "enable_notifications" {
+  description = "Habilita las notificaciones de citas"
+  type        = bool
+  default     = false
+}

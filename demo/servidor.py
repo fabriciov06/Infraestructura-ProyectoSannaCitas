@@ -4,7 +4,7 @@ import secrets
 import re
 import os
 from pathlib import Path
-
+from notificaciones import publicar_confirmacion
 import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
@@ -501,10 +501,16 @@ def reservar_cita():
 
             cita = cursor.fetchone()
 
-    if not cita:
-        return jsonify({
-            "mensaje": "El horario ya no esta disponible"
-        }), 409
+        if not cita:
+            return jsonify({
+                "mensaje": "El horario ya no esta disponible"
+            }), 409
+
+    # Publicar notificacion despues de confirmar la reserva
+    publicar_confirmacion(
+        cita["id"],
+        paciente["email"]
+    )
 
     return jsonify({
         "mensaje": "Cita reservada correctamente",

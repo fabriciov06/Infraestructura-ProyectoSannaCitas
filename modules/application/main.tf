@@ -3,7 +3,7 @@ locals {
   # DEV puede usar temporalmente el secreto administrado por RDS.
   # PROD exige un secreto distinto con un usuario de aplicación (ver README).
   db_secret = var.app_db_secret_arn != "" ? var.app_db_secret_arn : aws_db_instance.main.master_user_secret[0].secret_arn
-  scaling    = var.deploy_app && var.enable_scaling
+  scaling   = var.deploy_app && var.enable_scaling
 }
 
 resource "aws_ecr_repository" "app" {
@@ -40,30 +40,30 @@ resource "aws_db_subnet_group" "main" {
   subnet_ids = var.db_subnet_ids
 }
 resource "aws_db_instance" "main" {
-  identifier                  = "${var.prefix}-postgres"
-  engine                      = "postgres"
-  engine_version              = "16"
-  instance_class              = var.db_instance_class
-  allocated_storage           = 20
-  max_allocated_storage       = 100
-  storage_type                = "gp3"
-  storage_encrypted           = true
-  db_name                     = "sannacitas"
-  username                    = "sannaadmin"
-  manage_master_user_password = true
-  port                        = 5432
-  db_subnet_group_name        = aws_db_subnet_group.main.name
-  vpc_security_group_ids      = [var.db_sg_id]
-  publicly_accessible         = false
-  multi_az                    = var.db_multi_az
-  backup_retention_period     = var.db_backup_days
-  deletion_protection         = var.production
-  skip_final_snapshot         = !var.production
-  final_snapshot_identifier   = var.production ? "${var.prefix}-final" : null
-  auto_minor_version_upgrade  = true
-  copy_tags_to_snapshot       = true
+  identifier                      = "${var.prefix}-postgres"
+  engine                          = "postgres"
+  engine_version                  = "16"
+  instance_class                  = var.db_instance_class
+  allocated_storage               = 20
+  max_allocated_storage           = 100
+  storage_type                    = "gp3"
+  storage_encrypted               = true
+  db_name                         = "sannacitas"
+  username                        = "sannaadmin"
+  manage_master_user_password     = true
+  port                            = 5432
+  db_subnet_group_name            = aws_db_subnet_group.main.name
+  vpc_security_group_ids          = [var.db_sg_id]
+  publicly_accessible             = false
+  multi_az                        = var.db_multi_az
+  backup_retention_period         = var.db_backup_days
+  deletion_protection             = var.production
+  skip_final_snapshot             = !var.production
+  final_snapshot_identifier       = var.production ? "${var.prefix}-final" : null
+  auto_minor_version_upgrade      = true
+  copy_tags_to_snapshot           = true
   enabled_cloudwatch_logs_exports = ["postgresql", "upgrade"]
-  depends_on = [aws_cloudwatch_log_group.rds]
+  depends_on                      = [aws_cloudwatch_log_group.rds]
 }
 resource "aws_cloudwatch_log_group" "rds" {
   for_each          = toset(["postgresql", "upgrade"])
@@ -79,7 +79,7 @@ resource "aws_cloudwatch_log_group" "rendimiento" {
   retention_in_days = 90
 }
 resource "aws_ecs_cluster" "main" {
-  name = "${var.prefix}-cluster"
+  name       = "${var.prefix}-cluster"
   depends_on = [aws_cloudwatch_log_group.rendimiento]
   setting {
     name  = "containerInsights"
@@ -91,7 +91,7 @@ resource "aws_iam_role" "execution" {
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect = "Allow", Action = "sts:AssumeRole",
+      Effect    = "Allow", Action = "sts:AssumeRole",
       Principal = { Service = "ecs-tasks.amazonaws.com" }
     }]
   })
@@ -111,7 +111,7 @@ resource "aws_iam_role_policy" "read_secret" {
   })
 }
 resource "aws_iam_role" "task" {
-  name = "${var.prefix}-ecs-task"
+  name               = "${var.prefix}-ecs-task"
   assume_role_policy = aws_iam_role.execution.assume_role_policy
 }
 resource "aws_iam_role_policy" "send_queue" {
@@ -150,6 +150,7 @@ resource "aws_ecs_task_definition" "app" {
       { name = "DB_SSLMODE", value = "verify-full" },
       { name = "DB_POOL_TIMEOUT_MS", value = "5000" },
       { name = "SQS_QUEUE_URL", value = var.queue_url },
+      { name = "NOTIFICATIONS_ENABLED", value = tostring(var.enable_notifications) },
       { name = "AWS_REGION", value = var.region }
     ]
     secrets = [
@@ -178,9 +179,9 @@ resource "aws_ecs_service" "app" {
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
   health_check_grace_period_seconds  = 30
-  wait_for_steady_state               = true
-  enable_ecs_managed_tags             = true
-  propagate_tags                      = "SERVICE"
+  wait_for_steady_state              = true
+  enable_ecs_managed_tags            = true
+  propagate_tags                     = "SERVICE"
   tags = {
     Service     = "SannaCitas"
     Environment = var.production ? "Prod" : "Dev"

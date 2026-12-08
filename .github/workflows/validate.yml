@@ -22,7 +22,7 @@ jobs:
         continue-on-error: true
         run: terraform fmt -check -recursive -diff
       - name: Inicializar sin estado AWS
-        run: terraform init -backend=false -input=false -lockfile=readonly
+        run: terraform init -backend=false -input=false
       - name: Validar Terraform
         run: terraform validate -no-color
 

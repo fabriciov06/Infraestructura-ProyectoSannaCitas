@@ -26,10 +26,10 @@ jobs:
     steps:
 
       - name: Obtener codigo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Configurar Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.14.6"
           terraform_wrapper: false
@@ -51,10 +51,10 @@ jobs:
     steps:
 
       - name: Obtener codigo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Configurar Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.13"
 
@@ -71,6 +71,46 @@ jobs:
           PYTHONPATH: backend
         run: python -m unittest discover -s tests -p "test_*.py" -v
 
+  checkov:
+    name: Analizar seguridad con Checkov
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    needs:
+      - terraform
+
+    steps:
+
+      - name: Obtener codigo
+        uses: actions/checkout@v6
+
+      - name: Configurar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Instalar Checkov
+        run: pip install checkov==3.2.524
+
+      - name: Analizar infraestructura Terraform
+        run: |
+          checkov -d . \
+            --framework terraform \
+            --compact \
+            --soft-fail \
+            -o cli \
+            -o json \
+            --output-file-path console,checkov-results.json
+
+      - name: Guardar reporte de seguridad
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: reporte-checkov
+          path: checkov-results.json
+          retention-days: 30
+          if-no-files-found: error
+
   docker:
     name: Construir imagen Docker
     runs-on: ubuntu-latest
@@ -79,11 +119,12 @@ jobs:
     needs:
       - terraform
       - python
+      - checkov
 
     steps:
 
       - name: Obtener codigo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Construir imagen SannaCitas
         run: docker build -t sannacitas-app:ci .

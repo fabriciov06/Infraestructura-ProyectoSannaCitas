@@ -1,0 +1,89 @@
+
+name: CI SannaCitas
+
+on:
+  push:
+    branches:
+      - development
+
+  pull_request:
+    branches:
+      - development
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+
+  terraform:
+    name: Validar infraestructura
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+
+      - name: Obtener codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.6"
+          terraform_wrapper: false
+
+      - name: Verificar formato
+        run: terraform fmt -check -recursive
+
+      - name: Inicializar Terraform
+        run: terraform init -backend=false -input=false
+
+      - name: Validar configuracion
+        run: terraform validate -no-color
+
+  python:
+    name: Validar aplicacion Python
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+
+      - name: Obtener codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Verificar sintaxis
+        run: python -m compileall -q backend tests
+
+      - name: Ejecutar pruebas unitarias
+        env:
+          PYTHONPATH: backend
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+
+  docker:
+    name: Construir imagen Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    needs:
+      - terraform
+      - python
+
+    steps:
+
+      - name: Obtener codigo
+        uses: actions/checkout@v4
+
+      - name: Construir imagen SannaCitas
+        run: docker build -t sannacitas-app:ci .

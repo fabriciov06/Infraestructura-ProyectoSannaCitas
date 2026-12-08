@@ -207,7 +207,9 @@ resource "aws_ecs_service" "app" {
   depends_on = [aws_iam_role_policy_attachment.execution, aws_iam_role_policy.read_secret, aws_iam_role_policy.send_queue]
 }
 
-# Escalado por pasos: +1 sobre 70%; -1 bajo 35% durante cinco minutos.
+
+# Auto Scaling de ECS basado en CPU objetivo del 70%
+
 resource "aws_appautoscaling_target" "app" {
   count              = local.scaling ? 1 : 0
   min_capacity       = var.min_tasks
@@ -216,72 +218,24 @@ resource "aws_appautoscaling_target" "app" {
   scalable_dimension = "ecs:service:DesiredCount"
   service_namespace  = "ecs"
 }
-resource "aws_appautoscaling_policy" "up" {
+
+resource "aws_appautoscaling_policy" "cpu_target" {
   count              = local.scaling ? 1 : 0
-  name               = "${var.prefix}-scale-up"
-  policy_type        = "StepScaling"
+  name               = "${var.prefix}-cpu-target"
+  policy_type        = "TargetTrackingScaling"
   resource_id        = aws_appautoscaling_target.app[0].resource_id
   scalable_dimension = aws_appautoscaling_target.app[0].scalable_dimension
-  service_namespace  = "ecs"
-  step_scaling_policy_configuration {
-    adjustment_type         = "ChangeInCapacity"
-    cooldown                = 60
-    metric_aggregation_type = "Average"
-    step_adjustment {
-      metric_interval_lower_bound = 0
-      scaling_adjustment          = 1
+  service_namespace  = aws_appautoscaling_target.app[0].service_namespace
+
+  target_tracking_scaling_policy_configuration {
+    target_value       = 70
+    scale_out_cooldown = 60
+    scale_in_cooldown  = 300
+    disable_scale_in   = false
+
+    predefined_metric_specification {
+      predefined_metric_type = "ECSServiceAverageCPUUtilization"
     }
   }
 }
-resource "aws_appautoscaling_policy" "down" {
-  count              = local.scaling ? 1 : 0
-  name               = "${var.prefix}-scale-down"
-  policy_type        = "StepScaling"
-  resource_id        = aws_appautoscaling_target.app[0].resource_id
-  scalable_dimension = aws_appautoscaling_target.app[0].scalable_dimension
-  service_namespace  = "ecs"
-  step_scaling_policy_configuration {
-    adjustment_type         = "ChangeInCapacity"
-    cooldown                = 300
-    metric_aggregation_type = "Average"
-    step_adjustment {
-      metric_interval_upper_bound = 0
-      scaling_adjustment          = -1
-    }
-  }
-}
-resource "aws_cloudwatch_metric_alarm" "cpu_high" {
-  count               = local.scaling ? 1 : 0
-  alarm_name          = "${var.prefix}-cpu-high"
-  namespace           = "AWS/ECS"
-  metric_name         = "CPUUtilization"
-  statistic           = "Average"
-  period              = 60
-  evaluation_periods  = 1
-  threshold           = 70
-  comparison_operator = "GreaterThanThreshold"
-  treat_missing_data  = "notBreaching"
-  dimensions = {
-    ClusterName = aws_ecs_cluster.main.name
-    ServiceName = aws_ecs_service.app[0].name
-  }
-  alarm_actions = [aws_appautoscaling_policy.up[0].arn]
-}
-resource "aws_cloudwatch_metric_alarm" "cpu_low" {
-  count               = local.scaling ? 1 : 0
-  alarm_name          = "${var.prefix}-cpu-low"
-  namespace           = "AWS/ECS"
-  metric_name         = "CPUUtilization"
-  statistic           = "Average"
-  period              = 60
-  evaluation_periods  = 5
-  datapoints_to_alarm = 5
-  threshold           = 35
-  comparison_operator = "LessThanThreshold"
-  treat_missing_data  = "notBreaching"
-  dimensions = {
-    ClusterName = aws_ecs_cluster.main.name
-    ServiceName = aws_ecs_service.app[0].name
-  }
-  alarm_actions = [aws_appautoscaling_policy.down[0].arn]
-}
+

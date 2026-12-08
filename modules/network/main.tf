@@ -1,8 +1,5 @@
-data "aws_availability_zones" "available" {
-  state = "available"
-}
 locals {
-  azs = slice(data.aws_availability_zones.available.names, 0, 2)
+  azs = ["${var.region}a", "${var.region}b"]
 }
 
 resource "aws_vpc" "main" {

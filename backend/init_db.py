@@ -27,7 +27,11 @@ def inicializar_base_datos():
     if config["sslmode"] == "verify-full":
         config["sslrootcert"] = "/app/rds-ca.pem"
 
-    sql = (base_dir / "database.sql").read_text(
+    esquema = (base_dir / "database.sql").read_text(
+        encoding="utf-8-sig"
+    )
+
+    datos_prueba = (base_dir / "seed_dev.sql").read_text(
         encoding="utf-8-sig"
     )
 
@@ -41,7 +45,11 @@ def inicializar_base_datos():
                 "SELECT pg_advisory_xact_lock(20261204)"
             )
 
-            cursor.execute(sql, prepare=False)
+            # Crear tablas e indices
+            cursor.execute(esquema, prepare=False)
+
+            # Insertar datos ficticios exclusivamente en DEV
+            cursor.execute(datos_prueba, prepare=False)
 
     print("Base de datos inicializada correctamente")
 

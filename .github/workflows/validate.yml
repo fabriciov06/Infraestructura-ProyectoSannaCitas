@@ -1,0 +1,56 @@
+name: Validacion SannaCitas
+on:
+  pull_request:
+    branches: [development, main]
+  push:
+    branches: [development, "feat/validacion-final-sannacitas"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+      - name: Formato (deuda visible; no bloquea durante adopcion)
+        continue-on-error: true
+        run: terraform fmt -check -recursive -diff
+      - name: Inicializar sin estado AWS
+        run: terraform init -backend=false -input=false -lockfile=readonly
+      - name: Validar Terraform
+        run: terraform validate -no-color
+
+  checkov:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Analisis estatico Checkov
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: .
+          framework: terraform
+          soft_fail: false
+          output_format: cli
+
+  integracion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Levantar aplicacion y PostgreSQL local
+        run: docker compose -f compose.test.yml up -d --build --wait --wait-timeout 180
+      - name: Pruebas funcionales con datos ficticios
+        run: python3 tests/smoke.py
+      - name: Mostrar logs si falla
+        if: failure()
+        run: docker compose -f compose.test.yml logs --no-color
+      - name: Limpiar recursos locales
+        if: always()
+        run: docker compose -f compose.test.yml down -v

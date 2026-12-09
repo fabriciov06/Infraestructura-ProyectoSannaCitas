@@ -85,10 +85,22 @@ resource "aws_db_instance" "main" {
   copy_tags_to_snapshot           = true
   enabled_cloudwatch_logs_exports = ["postgresql", "upgrade"]
 
+  # Enhanced Monitoring del sistema operativo.
+  monitoring_interval = 60
+  monitoring_role_arn = aws_iam_role.rds_monitoring.arn
+
+  # Database Insights y analisis del rendimiento SQL.
+  database_insights_mode                = "standard"
+  performance_insights_enabled          = true
+  performance_insights_retention_period = 7
+  performance_insights_kms_key_id       = aws_kms_key.rds_performance.arn
+
   depends_on = [
-    aws_cloudwatch_log_group.rds
+    aws_cloudwatch_log_group.rds,
+    aws_iam_role_policy_attachment.rds_monitoring
   ]
 }
+
 
 # ============================================================
 # CLOUDWATCH LOGS Y CIFRADO KMS

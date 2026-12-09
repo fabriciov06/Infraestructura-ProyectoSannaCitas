@@ -73,3 +73,12 @@ resource "aws_iam_role_policy" "encrypted_logs" {
     }]
   })
 }
+# ============================================================
+# AWS X-RAY - TRAZABILIDAD DE LAMBDA
+# ============================================================
+
+resource "aws_iam_role_policy_attachment" "lambda_xray" {
+  role = aws_iam_role.lambda.name
+
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
+}

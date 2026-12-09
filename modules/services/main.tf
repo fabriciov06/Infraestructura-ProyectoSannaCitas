@@ -136,11 +136,26 @@ resource "aws_lambda_function" "notifications" {
   source_code_hash = data.archive_file.lambda.output_base64sha256
   timeout          = 30
   memory_size      = 128
+
   environment {
-    variables = { SENDER_EMAIL = var.sender_email != "" ? var.sender_email : "not-configured" }
+    variables = {
+      SENDER_EMAIL = var.sender_email != "" ? var.sender_email : "not-configured"
+    }
   }
-  depends_on = [aws_iam_role_policy.lambda, aws_cloudwatch_log_group.lambda]
+
+  # Trazabilidad de invocaciones mediante AWS X-Ray.
+  tracing_config {
+    mode = "Active"
+  }
+
+  depends_on = [
+    aws_iam_role_policy.lambda,
+    aws_cloudwatch_log_group.lambda,
+    aws_iam_role_policy.encrypted_logs,
+    aws_iam_role_policy_attachment.lambda_xray
+  ]
 }
+
 resource "aws_lambda_event_source_mapping" "notifications" {
   event_source_arn                   = aws_sqs_queue.notifications.arn
   function_name                      = aws_lambda_function.notifications.arn

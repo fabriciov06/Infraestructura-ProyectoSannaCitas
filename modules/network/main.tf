@@ -152,6 +152,7 @@ resource "aws_vpc_endpoint" "s3" {
   route_table_ids   = [aws_route_table.app.id]
 }
 
+
 resource "aws_lb" "main" {
   name                       = "${var.prefix}-alb"
   internal                   = false
@@ -160,8 +161,22 @@ resource "aws_lb" "main" {
   security_groups            = [aws_security_group.alb.id]
   enable_deletion_protection = var.production
   drop_invalid_header_fields = true
-  depends_on                 = [aws_route_table_association.public]
+
+  # Registros de acceso del ALB almacenados en Amazon S3.
+  access_logs {
+    bucket  = aws_s3_bucket.alb_logs.id
+    prefix  = "access"
+    enabled = true
+  }
+
+  depends_on = [
+    aws_route_table_association.public,
+    aws_s3_bucket_policy.alb_logs,
+    aws_s3_bucket_server_side_encryption_configuration.alb_logs,
+    aws_s3_bucket_versioning.alb_logs
+  ]
 }
+
 resource "aws_lb_target_group" "app" {
   name        = "${var.prefix}-api"
   vpc_id      = aws_vpc.main.id

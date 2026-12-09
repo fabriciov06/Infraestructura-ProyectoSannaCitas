@@ -25,3 +25,7 @@ variable "domain_name" {
 variable "hosted_zone_id" {
   type = string
 }
+variable "logs_kms_key_arn" {
+  description = "ARN de la clave KMS para cifrar logs"
+  type        = string
+}

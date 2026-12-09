@@ -35,15 +35,16 @@ resource "terraform_data" "configuration" {
 }
 
 module "network" {
-  source         = "./modules/network"
-  prefix         = local.prefijo
-  region         = var.aws_region
-  production     = local.produccion
-  app_port       = var.app_port
-  https          = local.usar_https
-  domain_name    = var.domain_name
-  hosted_zone_id = var.hosted_zone_id
-  depends_on     = [terraform_data.configuration]
+  source           = "./modules/network"
+  prefix           = local.prefijo
+  region           = var.aws_region
+  production       = local.produccion
+  app_port         = var.app_port
+  https            = local.usar_https
+  domain_name      = var.domain_name
+  hosted_zone_id   = var.hosted_zone_id
+  logs_kms_key_arn = aws_kms_key.logs.arn
+  depends_on       = [terraform_data.configuration]
 }
 
 module "services" {

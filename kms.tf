@@ -10,7 +10,9 @@ locals {
     "/aws/rds/instance/${local.prefijo}-postgres/upgrade",
     "/ecs/${local.prefijo}",
     "/aws/ecs/containerinsights/${local.prefijo}-cluster/performance",
-    "/aws/lambda/${local.prefijo}-notificaciones"
+    "/aws/lambda/${local.prefijo}-notificaciones",
+    "aws-waf-logs-${local.prefijo}",
+    "/aws/vpc/${local.prefijo}/flow-logs"
   ]
 }
 

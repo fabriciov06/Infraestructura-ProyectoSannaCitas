@@ -25,3 +25,11 @@ variable "alb_arn_suffix" {
 variable "target_arn_suffix" {
   type = string
 }
+variable "logs_kms_key_arn" {
+  description = "ARN de la clave KMS para cifrar logs"
+  type        = string
+}
+
+variable "region" {
+  type = string
+}

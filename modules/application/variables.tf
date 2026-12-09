@@ -95,3 +95,7 @@ variable "sns_topic_arn" {
   description = "ARN del tema SNS para alertas operativas"
   type        = string
 }
+variable "logs_kms_key_arn" {
+  description = "ARN de la clave KMS para cifrar logs"
+  type        = string
+}

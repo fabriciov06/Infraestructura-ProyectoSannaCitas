@@ -32,7 +32,8 @@ resource "aws_sqs_queue_redrive_allow_policy" "dlq" {
 
 # SNS solo para alertas operativas, no datos de pacientes.
 resource "aws_sns_topic" "alerts" {
-  name = "${var.prefix}-alertas"
+  name              = "${var.prefix}-alertas"
+  kms_master_key_id = aws_kms_key.alerts.arn
 }
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
@@ -85,6 +86,7 @@ resource "aws_ses_email_identity" "sender" {
 resource "aws_cloudwatch_log_group" "lambda" {
   name              = "/aws/lambda/${var.prefix}-notificaciones"
   retention_in_days = 90
+  kms_key_id        = var.logs_kms_key_arn
 }
 resource "aws_iam_role" "lambda" {
   name = "${var.prefix}-lambda-role"

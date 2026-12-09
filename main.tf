@@ -55,6 +55,8 @@ module "services" {
   monthly_budget_usd   = var.monthly_budget_usd
   alb_arn_suffix       = module.network.alb_arn_suffix
   target_arn_suffix    = module.network.target_arn_suffix
+  logs_kms_key_arn     = aws_kms_key.logs.arn
+  region               = var.aws_region
 }
 
 module "application" {
@@ -83,6 +85,7 @@ module "application" {
   db_backup_days       = var.db_backup_days
   enable_notifications = var.enable_notifications
   sns_topic_arn        = module.services.sns_topic_arn
+  logs_kms_key_arn     = aws_kms_key.logs.arn
 }
 
 

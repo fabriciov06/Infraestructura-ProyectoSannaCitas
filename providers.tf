@@ -12,6 +12,7 @@ terraform {
   }
   # Bucket preexistente; clave distinta por entorno, indicada en terraform init.
   backend "s3" {
+    encrypt      = true
     use_lockfile = true
   }
 }

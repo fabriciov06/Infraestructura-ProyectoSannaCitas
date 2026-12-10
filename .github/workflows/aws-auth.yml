@@ -1,0 +1,54 @@
+name: Validar autenticacion AWS
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+
+  autenticar:
+    name: Verificar conexion OIDC con AWS
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    if: github.ref == 'refs/heads/development'
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+
+      - name: Verificar configuracion
+        env:
+          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -z "$AWS_ROLE_ARN" ] || [ -z "$AWS_ACCOUNT_ID" ]; then
+            echo "::error::Faltan las variables de configuracion AWS."
+            exit 1
+          fi
+
+      - name: Obtener credenciales temporales AWS
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-2
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          role-session-name: SannaCitasOIDC
+          role-duration-seconds: 900
+
+      - name: Verificar identidad AWS
+        shell: bash
+        run: aws sts get-caller-identity
+
+      - name: Publicar resultado
+        run: |
+          echo "## Autenticacion AWS mediante OIDC" >> "$GITHUB_STEP_SUMMARY"
+          echo "Conexion establecida correctamente." >> "$GITHUB_STEP_SUMMARY"
+          echo "Region: us-east-2" >> "$GITHUB_STEP_SUMMARY"
+          echo "No se aprovisionaron recursos." >> "$GITHUB_STEP_SUMMARY"

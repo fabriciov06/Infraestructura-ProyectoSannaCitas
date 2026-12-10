@@ -15,7 +15,7 @@ concurrency:
 jobs:
   backend:
     name: Verificar OIDC y backend S3 DEV
-    if: github.ref == 'refs/heads/development' && vars.AWS_ROLE_ARN_SEBASTIAN != ''
+    if: github.ref == 'refs/heads/development' && vars.AWS_ROLE_ARN_SEBASTIAN != '' && vars.AWS_BACKEND_ENABLED_SEBASTIAN == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

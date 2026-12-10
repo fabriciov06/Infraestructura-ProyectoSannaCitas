@@ -8,6 +8,7 @@ on:
       - development
     paths:
       - '.github/workflows/aws-auth.yml'
+      - 'iam/trust-policy.json'
 
 permissions: {}
 

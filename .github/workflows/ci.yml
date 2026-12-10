@@ -111,6 +111,80 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  infracost:
+    name: Estimar costos con Infracost
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    needs:
+      - terraform
+
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+
+    steps:
+
+      - name: Obtener codigo
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Instalar Infracost
+        env:
+          INFRACOST_VERSION: v2.24.0
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/infracost/cli/main/scripts/install.sh -o "$RUNNER_TEMP/install-infracost.sh"
+          sh "$RUNNER_TEMP/install-infracost.sh"
+          infracost --version
+
+      - name: Estimar costos de infraestructura
+        env:
+          INFRACOST_CLI_AUTHENTICATION_TOKEN: ${{ secrets.INFRACOST_CLI_AUTHENTICATION_TOKEN }}
+        shell: bash
+        run: |
+          if [ -z "$INFRACOST_CLI_AUTHENTICATION_TOKEN" ]; then
+            echo "::error::No se ha configurado el token de Infracost."
+            exit 1
+          fi
+
+          mkdir -p reportes-costos
+
+          timeout --signal=INT --kill-after=15s 600s \
+            infracost scan --no-color
+
+          infracost inspect --group-by project --no-color \
+            | tee reportes-costos/proyectos.txt
+
+          for escenario in SannaCitas-DEV SannaCitas-PROD-HTTPS SannaCitas-PROD-MAX; do
+            infracost inspect --project "$escenario" --summary --no-color \
+              | tee "reportes-costos/$escenario-resumen.txt"
+
+            infracost inspect --project "$escenario" --group-by resource --no-color \
+              > "reportes-costos/$escenario-recursos.txt"
+
+            infracost inspect --project "$escenario" --failing --no-color \
+              > "reportes-costos/$escenario-hallazgos.txt"
+          done
+
+      - name: Publicar resumen de costos
+        run: |
+          {
+            echo "## Estimacion de costos SannaCitas"
+            echo ""
+            echo "Escenarios alternativos. Los costos no deben sumarse."
+            echo ""
+            echo '```text'
+            cat reportes-costos/proyectos.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar reporte de costos
+        uses: actions/upload-artifact@v6
+        with:
+          name: reporte-infracost
+          path: reportes-costos/
+          retention-days: 30
+          if-no-files-found: error
+
   docker:
     name: Construir imagen Docker
     runs-on: ubuntu-latest

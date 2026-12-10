@@ -1,0 +1,40 @@
+
+version: "0.3"
+
+projects:
+  # Desarrollo y demostracion academica.
+  - path: .
+    name: SannaCitas-DEV
+    type: terraform
+    terraform:
+      var_files:
+        - dev.tfvars
+      vars:
+        deploy_app: "true"
+
+  # Produccion con dos tareas ECS y HTTPS.
+  # Dominio e ID ficticios exclusivamente para estimar costos.
+  - path: .
+    name: SannaCitas-PROD-HTTPS
+    type: terraform
+    terraform:
+      var_files:
+        - prod.tfvars
+      vars:
+        deploy_app: "true"
+        domain_name: "sannacitas.example.com"
+        hosted_zone_id: "Z0000000000000"
+
+  # Produccion con cuatro tareas ECS durante todo el mes.
+  - path: .
+    name: SannaCitas-PROD-MAX
+    type: terraform
+    terraform:
+      var_files:
+        - prod.tfvars
+      vars:
+        deploy_app: "true"
+        domain_name: "sannacitas.example.com"
+        hosted_zone_id: "Z0000000000000"
+        min_tasks: "4"
+        max_tasks: "4"

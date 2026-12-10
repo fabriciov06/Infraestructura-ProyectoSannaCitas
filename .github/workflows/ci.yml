@@ -141,6 +141,8 @@ jobs:
           INFRACOST_CLI_AUTHENTICATION_TOKEN: ${{ secrets.INFRACOST_CLI_AUTHENTICATION_TOKEN }}
         shell: bash
         run: |
+          set -euo pipefail
+
           if [ -z "$INFRACOST_CLI_AUTHENTICATION_TOKEN" ]; then
             echo "::error::No se ha configurado el token de Infracost."
             exit 1
@@ -148,21 +150,32 @@ jobs:
 
           mkdir -p reportes-costos
 
-          timeout --signal=INT --kill-after=15s 600s \
-            infracost scan --no-color
+          resultado="$RUNNER_TEMP/infracost-resultados.json"
 
-          infracost inspect --group-by project --no-color \
+          timeout --signal=INT --kill-after=15s 600s \
+            infracost scan --json > "$resultado"
+
+          test -s "$resultado"
+
+          python3 -m json.tool "$resultado" > /dev/null
+
+          infracost inspect --file "$resultado" --summary --no-color \
             | tee reportes-costos/proyectos.txt
 
           for escenario in SannaCitas-DEV SannaCitas-PROD-HTTPS SannaCitas-PROD-MAX; do
-            infracost inspect --project "$escenario" --summary --no-color \
+
+            infracost inspect --file "$resultado" \
+              --project "$escenario" --summary --no-color \
               | tee "reportes-costos/$escenario-resumen.txt"
 
-            infracost inspect --project "$escenario" --group-by resource --no-color \
+            infracost inspect --file "$resultado" \
+              --project "$escenario" --group-by resource --no-color \
               > "reportes-costos/$escenario-recursos.txt"
 
-            infracost inspect --project "$escenario" --failing --no-color \
+            infracost inspect --file "$resultado" \
+              --project "$escenario" --failing --no-color \
               > "reportes-costos/$escenario-hallazgos.txt"
+
           done
 
       - name: Publicar resumen de costos

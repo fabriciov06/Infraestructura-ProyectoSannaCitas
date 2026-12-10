@@ -1,0 +1,82 @@
+name: Validar backend AWS Sebastian
+
+on:
+  push:
+    branches:
+      - development
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sannacitas-sebastian-backend-dev
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    name: Verificar OIDC y backend S3 DEV
+    if: github.ref == 'refs/heads/development' && vars.AWS_ROLE_ARN_SEBASTIAN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_ACCOUNT_ID: "872857212434"
+      TF_STATE_BUCKET: sannacitas-tfstate-872857212434
+      TF_STATE_KEY: sannacitas/dev/terraform.tfstate
+      TF_IN_AUTOMATION: "true"
+
+    steps:
+      - name: Obtener codigo
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.14.6"
+          terraform_wrapper: false
+
+      - name: Verificar rol esperado
+        env:
+          ROLE_ARN: ${{ vars.AWS_ROLE_ARN_SEBASTIAN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$ROLE_ARN" = "arn:aws:iam::$AWS_ACCOUNT_ID:role/sannacitas-github-oidc"
+
+      - name: Obtener credenciales temporales AWS
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN_SEBASTIAN }}
+          aws-region: us-east-2
+          allowed-account-ids: "872857212434"
+          role-session-name: SannaCitasBackendDev
+          role-duration-seconds: 900
+
+      - name: Verificar identidad y bucket
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(aws sts get-caller-identity --query Account --output text)" = "$AWS_ACCOUNT_ID"
+          aws s3api head-bucket --bucket "$TF_STATE_BUCKET" --expected-bucket-owner "$AWS_ACCOUNT_ID" --region us-east-2
+          aws s3api list-objects-v2 --bucket "$TF_STATE_BUCKET" --expected-bucket-owner "$AWS_ACCOUNT_ID" --prefix sannacitas/dev/ --query 'Contents[].Key' --region us-east-2
+
+      - name: Inicializar backend remoto DEV
+        shell: bash
+        run: |
+          set -euo pipefail
+          terraform init -reconfigure -input=false \
+            -backend-config="bucket=$TF_STATE_BUCKET" \
+            -backend-config="region=us-east-2" \
+            -backend-config="key=$TF_STATE_KEY"
+          test "$(terraform workspace show)" = default
+
+      - name: Publicar resultado
+        shell: bash
+        run: |
+          echo "## Backend remoto DEV - Sebastian" >> "$GITHUB_STEP_SUMMARY"
+          echo "OIDC, identidad AWS e inicializacion S3 verificados." >> "$GITHUB_STEP_SUMMARY"
+          echo "No se ejecuto plan, apply ni destroy; no se probo escritura o bloqueo del estado." >> "$GITHUB_STEP_SUMMARY"

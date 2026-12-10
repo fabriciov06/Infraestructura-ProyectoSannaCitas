@@ -321,7 +321,41 @@ jobs:
 
           python tests/integration_api.py 2>&1 \
             | tee reportes-integracion/resultados.txt
+      - name: Ejecutar pruebas de rendimiento con k6
+        shell: bash
+        run: |
+          set -euo pipefail
 
+          mkdir -p reportes-k6
+
+          PERFIL=smoke
+
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            PERFIL=carga
+          fi
+
+          echo "Perfil seleccionado: $PERFIL"
+
+          docker run --rm \
+            --network sannacitas-net \
+            --user "$(id -u):$(id -g)" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/tests/k6,target=/scripts,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/reportes-k6,target=/reportes" \
+            -e PERFIL="$PERFIL" \
+            -e BASE_URL=http://sannacitas-app:8080 \
+            grafana/k6:1.4.0 run \
+            --summary-export=/reportes/k6-resumen.json \
+            /scripts/carga.js 2>&1 \
+            | tee reportes-k6/resultados.txt
+
+      - name: Guardar reporte de rendimiento
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: reporte-k6
+          path: reportes-k6/
+          retention-days: 30
+          if-no-files-found: warn
       - name: Recopilar registros de contenedores
         if: always()
         shell: bash

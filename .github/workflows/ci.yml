@@ -215,3 +215,137 @@ jobs:
 
       - name: Construir imagen SannaCitas
         run: docker build -t sannacitas-app:ci .
+
+  integration:
+    name: Ejecutar pruebas de integracion
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    needs:
+      - docker
+
+    steps:
+
+      - name: Obtener codigo
+        uses: actions/checkout@v6
+
+      - name: Configurar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Construir imagen para pruebas
+        run: docker build -t sannacitas-app:integration .
+
+      - name: Preparar entorno de integracion
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          DB_PASSWORD="$(python -c 'import secrets; print(secrets.token_hex(24))')"
+
+          echo "::add-mask::$DB_PASSWORD"
+
+          export DB_PASSWORD
+          export POSTGRES_PASSWORD="$DB_PASSWORD"
+
+          docker network create sannacitas-net
+
+          docker run -d \
+            --name sannacitas-db \
+            --network sannacitas-net \
+            -e POSTGRES_DB=sannacitas \
+            -e POSTGRES_USER=sannaadmin \
+            -e POSTGRES_PASSWORD \
+            postgres:16
+
+          echo "Esperando disponibilidad de PostgreSQL..."
+
+          for intento in $(seq 1 60); do
+            if docker exec sannacitas-db \
+              pg_isready -h 127.0.0.1 \
+              -U sannaadmin -d sannacitas; then
+              break
+            fi
+
+            sleep 2
+          done
+
+          docker exec sannacitas-db \
+            pg_isready -h 127.0.0.1 \
+            -U sannaadmin -d sannacitas
+
+          docker run -d \
+            --name sannacitas-app \
+            --network sannacitas-net \
+            -p 127.0.0.1:8080:8080 \
+            -e APP_ENV=dev \
+            -e APP_PORT=8080 \
+            -e DB_HOST=sannacitas-db \
+            -e DB_PORT=5432 \
+            -e DB_NAME=sannacitas \
+            -e DB_USER=sannaadmin \
+            -e DB_PASSWORD \
+            -e DB_SSLMODE=disable \
+            -e NOTIFICATIONS_ENABLED=false \
+            sannacitas-app:integration
+
+      - name: Verificar disponibilidad de la API
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for intento in $(seq 1 60); do
+            if curl --fail --silent \
+              --max-time 5 \
+              http://localhost:8080/api/estado; then
+
+              echo ""
+              echo "API disponible correctamente."
+              exit 0
+
+            fi
+
+            sleep 2
+          done
+
+          echo "::error::La API no esta disponible."
+          exit 1
+
+      - name: Ejecutar pruebas funcionales
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p reportes-integracion
+
+          python tests/integration_api.py 2>&1 \
+            | tee reportes-integracion/resultados.txt
+
+      - name: Recopilar registros de contenedores
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p reportes-integracion
+
+          docker logs sannacitas-app \
+            > reportes-integracion/aplicacion.log 2>&1 || true
+
+          docker logs sannacitas-db \
+            > reportes-integracion/postgresql.log 2>&1 || true
+
+      - name: Guardar reporte de integracion
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: reporte-integracion
+          path: reportes-integracion/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Limpiar entorno de pruebas
+        if: always()
+        shell: bash
+        run: |
+          docker rm -f -v sannacitas-app sannacitas-db || true
+          docker network rm sannacitas-net || true

@@ -56,7 +56,43 @@ def revisar_plan(plan):
     print()
     print("No se ejecuto Terraform Apply.")
 
+    
+    print()
+    print("### Detalle de recursos afectados")
+
+    for recurso in recursos:
+        cambio = recurso["change"]
+        acciones = cambio["actions"]
+
+        if acciones in (["no-op"], ["read"]):
+            continue
+
+        tipo = recurso.get("type", "desconocido")
+        nombre = recurso.get("name", "desconocido")
+
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", tipo):
+            tipo = "reservado"
+
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", nombre):
+            nombre = "reservado"
+
+        print(f"- {tipo}.{nombre}: {' + '.join(acciones)}")
+
+        antes = cambio.get("before")
+        despues = cambio.get("after")
+
+        if isinstance(antes, dict) and isinstance(despues, dict):
+            campos = sorted(
+                clave for clave in antes.keys() | despues.keys()
+                if antes.get(clave) != despues.get(clave)
+                and re.fullmatch(r"[a-zA-Z0-9_-]+", clave)
+            )
+
+            if campos:
+                print("  - Campos: " + ", ".join(campos))
+
     return 1 if bajas > 0 else 0
+
 
 
 if __name__ == "__main__":

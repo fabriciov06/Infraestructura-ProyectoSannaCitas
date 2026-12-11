@@ -89,3 +89,41 @@ original y a la rama autorizada.
 La autenticacion debe verificarse correctamente antes
 de asignar permisos de aprovisionamiento a Terraform.
 
+
+## Cuenta Sebastian - DEV operativo
+
+- Cuenta AWS: 872857212434.
+- Region: us-east-2.
+- Bucket: sannacitas-tfstate-872857212434.
+- Estado: sannacitas/dev/terraform.tfstate.
+- Proveedor: token.actions.githubusercontent.com.
+- Audiencia: sts.amazonaws.com.
+- Sesiones temporales: 900 segundos.
+
+### Roles configurados
+
+| Rol | Alcance |
+|---|---|
+| sannacitas-github-oidc | Autenticacion |
+| sannacitas-github-plan-dev | Lectura y bloqueo del estado |
+| sannacitas-github-apply-dev | Lectura, bloqueo, escritura del estado y actualizacion del codigo Lambda DEV |
+
+### Entornos protegidos
+
+- dev-sebastian: Terraform Plan.
+- dev-sebastian-apply: Terraform Apply.
+- Revisor obligatorio: Sebastrome64.
+- Prevent self-review habilitado.
+- Omision administrativa deshabilitada.
+- Rama autorizada: development.
+
+### Estado final
+
+Autenticacion OIDC, backend remoto, Terraform Plan
+y Apply protegido para Lambda comprobados mediante
+ejecuciones reales de GitHub Actions.
+
+El rol Apply no posee permisos generales de
+administrador ni de destruccion de infraestructura.
+
+Consultar ../docs/cd-dev.md para las evidencias.

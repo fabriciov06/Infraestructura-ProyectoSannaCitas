@@ -1,151 +1,158 @@
-
-# Pipeline CD - SannaCitas DEV
+﻿# Pipeline CI/CD - SannaCitas DEV
 
 ## Objetivo
 
-Automatizar la planificacion de la infraestructura DEV
-mediante GitHub Actions y Terraform, utilizando
-autenticacion OIDC sin claves permanentes de AWS.
+Automatizar la validacion, planificacion y despliegue
+controlado de infraestructura mediante GitHub Actions,
+Terraform y autenticacion OIDC con AWS.
 
-## Flujo de trabajo
+## Integracion continua (CI)
 
-1. Crear una rama de trabajo.
-2. Registrar los cambios mediante commits.
-3. Crear un Pull Request hacia development.
-4. Superar las validaciones del CI.
-5. Obtener la aprobacion del Pull Request.
-6. Integrar los cambios en development.
-7. Obtener la aprobacion del entorno dev-sebastian.
-8. Autenticar con AWS mediante OIDC.
-9. Inicializar el backend remoto S3.
-10. Generar y analizar el plan de Terraform.
+- Validacion de infraestructura Terraform.
+- Pruebas unitarias Python.
+- Analisis de seguridad mediante Checkov.
+- Estimacion de costos mediante Infracost.
+- Construccion de imagen Docker.
+- Pruebas de integracion y rendimiento.
 
-## Configuracion requerida
+## Entrega y despliegue continuo (CD)
 
-- Region AWS: us-east-2.
-- Entorno de GitHub: dev-sebastian.
+1. Crear una rama y registrar los cambios.
+2. Crear un Pull Request hacia development.
+3. Superar las validaciones y obtener una aprobacion.
+4. Integrar los cambios en development.
+5. Confirmar el CI del merge.
+6. Aprobar el entorno dev-sebastian.
+7. Autenticar mediante OIDC con el rol Plan.
+8. Inicializar Terraform con el backend remoto S3.
+9. Generar y analizar el plan.
+10. Verificar operaciones, recursos y hashes autorizados.
+11. Aprobar el entorno dev-sebastian-apply.
+12. Autenticar mediante OIDC con el rol Apply.
+13. Regenerar el plan y comparar la autorizacion.
+14. Ejecutar Apply exclusivamente sobre cambios permitidos.
+15. Comprobar el plan posterior, hash Lambda y API.
+
+CI y CD se activan mediante el push a development.
+La revision del CI antes de aprobar CD es parte del
+procedimiento operativo.
+
+## Configuracion
+
+- Region: us-east-2.
 - Rama autorizada: development.
-- Workspace Terraform: default.
-- Backend: S3 con bloqueo de estado.
+- Workspace: default.
+- Terraform en CI/CD: 1.14.6.
+- Backend remoto: Amazon S3.
+- Cifrado y versionado habilitados.
+- Bloqueo mediante use_lockfile.
+- Autenticacion OIDC sin claves permanentes.
+- Sesiones AWS de 900 segundos.
 
-### Variables de GitHub
+## Variables
 
 - AWS_ACCOUNT_ID_SEBASTIAN
 - AWS_TFSTATE_BUCKET_SEBASTIAN
 - AWS_PLAN_ROLE_ARN
 - AWS_PLAN_ENABLED_SEBASTIAN
+- AWS_APPLY_ROLE_ARN
 - DEV_IMAGE_TAG
 
-La variable AWS_PLAN_ENABLED_SEBASTIAN debe
-configurarse a nivel del repositorio y permanecer
-deshabilitada hasta autorizar el rol IAM.
-
-### Secretos del Environment
+## Secretos de los entornos
 
 - DEV_SENDER_EMAIL
 - DEV_OPERATIONS_EMAIL
 
-No almacenar credenciales, correos personales
-ni archivos de estado dentro del repositorio.
+No publicar los valores de los secretos ni archivos
+de estado o planes binarios de Terraform.
+
+## Roles IAM
+
+### sannacitas-github-plan-dev
+
+Permite consultar infraestructura, leer el estado
+remoto y gestionar su bloqueo.
+
+### sannacitas-github-apply-dev
+
+Incorpora los permisos de lectura y bloqueo,
+la escritura del estado DEV y la actualizacion
+del codigo de sannacitas-dev-notificaciones.
+
+No se conceden permisos generales de administrador
+ni de aprovisionamiento de toda la infraestructura.
 
 ## Controles de seguridad
 
-- Aprobacion previa del propietario de la cuenta AWS.
-- Autenticacion mediante credenciales temporales.
-- Verificacion de la cuenta AWS esperada.
-- Verificacion del backend remoto.
-- Resumen de recursos por crear, modificar y eliminar.
-- Bloqueo de planes con eliminaciones o reemplazos.
-- Limpieza de archivos temporales del plan.
-
-## Estado actual
-
-El workflow cd-dev.yml esta preparado para generar
-planes de infraestructura.
-
-Queda pendiente configurar el rol IAM de planificacion,
-habilitar el workflow y comprobar su ejecucion real.
-
-El despliegue mediante Terraform Apply todavia no
-esta automatizado.
-
-
+- Revision obligatoria de Pull Requests.
+- Dos aprobaciones mediante GitHub Environments.
+- Prevencion de autoaprobaciones.
+- Omision administrativa de protecciones deshabilitada.
+- Verificacion de cuenta, region y backend.
+- Bloqueo de eliminaciones y reemplazos.
+- Apply limitado al codigo de Lambda DEV.
+- Comparacion de hashes del paquete autorizado.
+- Validacion de atributos desconocidos anidados.
+- Tratamiento del atributo latest_restorable_time de RDS.
+- Bloqueo de otros cambios externos ante un Apply real.
+- Eliminacion de archivos temporales del plan.
 
 ## Pruebas automatizadas
 
-El script scripts/revisar_plan.py analiza el plan
-Terraform en formato JSON y valida las operaciones
-antes de permitir que finalice correctamente el pipeline.
+Ejecutar desde la raiz del repositorio:
 
-Las pruebas se encuentran en:
+    python -m unittest discover -s tests -p "test_revisar_plan.py" -v
+    python -m unittest discover -s tests -p "test_autorizar_apply.py" -v
 
-tests/test_revisar_plan.py
+Se comprobaron 15 pruebas del analizador de planes
+y 11 pruebas del autorizador de Apply.
 
-### Ejecucion local
+## Resultados comprobados
 
-Se utiliza Python 3.13.
+El empaquetado Lambda genero hashes SHA-256 identicos
+en Windows y Linux durante las pruebas realizadas.
 
-```bash
-python -m unittest discover -s tests -p "test_revisar_plan.py" -v
-```
+Se valido la ejecucion del CD sin cambios pendientes.
 
-### Resultados obtenidos
+Posteriormente se realizo un despliegue real mediante
+GitHub Actions con los siguientes resultados:
 
-| Prueba | Resultado |
-|---|---|
-| Plan sin cambios | OK |
-| Creacion permitida | OK |
-| Actualizacion permitida | OK |
-| Lectura permitida | OK |
-| Eliminacion bloqueada | OK |
-| Reemplazo bloqueado | OK |
-| Reemplazo inverso bloqueado | OK |
-| Plan incompleto | OK |
-| Plan con errores | OK |
-| Formato incompatible | OK |
-| Recursos invalidos | OK |
-| Accion malformada | OK |
-| Accion desconocida | OK |
-| Eliminacion del estado | OK |
+| Operacion | Cantidad |
+|---|---:|
+| Crear | 0 |
+| Modificar | 1 |
+| Eliminar | 0 |
+| Cambios posteriores al Apply | 0 |
 
-- Total de pruebas: 14.
-- Pruebas aprobadas: 14.
-- Pruebas fallidas: 0.
-- Tiempo de ejecucion local: 1.375 segundos.
+- Terraform Apply completado.
+- Hash Lambda verificado correctamente.
+- API operativa.
+- Conexion con RDS comprobada.
 
-Las pruebas utilizan planes simulados y no requieren
-credenciales ni acceso a AWS.
+## Evidencias
 
-## Procedimiento de activacion
+- CI exitoso:
+  https://github.com/fabriciov06/Infraestructura-ProyectoSannaCitas/actions/runs/48718343645
 
-1. Aprobar e integrar el Pull Request en development.
-2. Configurar un rol IAM exclusivo para planificacion.
-3. Autorizar el entorno protegido dev-sebastian.
-4. Configurar las variables y secretos requeridos.
-5. Establecer AWS_PLAN_ENABLED_SEBASTIAN en true.
-6. Ejecutar el workflow mediante un push autorizado
-   a development.
-7. Aprobar la ejecucion del entorno protegido.
-8. Revisar el resumen generado por GitHub Actions.
+- CD sin cambios:
+  https://github.com/fabriciov06/Infraestructura-ProyectoSannaCitas/actions/runs/48716175959
 
-## Criterios de aceptacion
+- CD con despliegue real:
+  https://github.com/fabriciov06/Infraestructura-ProyectoSannaCitas/actions/runs/48718341307
 
-- Autenticacion OIDC exitosa.
-- Conexion correcta con el backend remoto S3.
-- Validacion satisfactoria de Terraform.
-- Generacion del resumen de cambios.
-- Bloqueo de operaciones destructivas.
-- Ausencia de credenciales en el repositorio.
-- Ausencia de modificaciones en la infraestructura AWS.
+- Aplicacion DEV:
+  https://dnvwbnomf5yk2.cloudfront.net
 
-## Consideraciones finales
+## Alcance y limitaciones
 
-La logica de validacion ha sido comprobada mediante
-14 pruebas unitarias locales.
+DEV se encuentra desplegado y validado.
 
-La ejecucion real del pipeline requiere autorizacion
-del propietario de la cuenta AWS.
+El Apply automatizado tiene alcance limitado al
+codigo de Lambda. Otros cambios de infraestructura
+requieren revision y permisos especificos.
 
-No se debe habilitar Terraform Apply hasta completar
-la revision de permisos, aprobaciones y controles
-de despliegue.
+PROD se encuentra definido mediante Terraform,
+pero no ha sido desplegado.
+
+El portal es una demostracion academica y no debe
+procesar datos clinicos reales.

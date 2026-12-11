@@ -1,3 +1,4 @@
+// Despliegue DEV gestionado mediante Terraform y CD protegido.
 const { SESClient, SendEmailCommand } = require("@aws-sdk/client-ses");
 const ses = new SESClient({});
 

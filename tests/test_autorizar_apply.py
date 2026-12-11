@@ -62,5 +62,54 @@ class TestAutorizarApply(unittest.TestCase):
             verificar(plan, "nuevo")
 
 
+    def test_drift_rds_backup_permitido(self):
+        plan = self.plan(["update"])
+        plan["resource_drift"] = [{
+            "address": "module.application.aws_db_instance.main",
+            "change": {
+                "actions": ["update"],
+                "before": {"latest_restorable_time": "antes"},
+                "after": {"latest_restorable_time": "despues"}
+            }
+        }]
+        self.assertEqual(
+            verificar(plan, "nuevo"),
+            "update:anterior:nuevo"
+        )
+
+    def test_drift_rds_configuracion_bloqueado(self):
+        plan = self.plan(["update"])
+        plan["resource_drift"] = [{
+            "address": "module.application.aws_db_instance.main",
+            "change": {
+                "actions": ["update"],
+                "before": {"publicly_accessible": False},
+                "after": {"publicly_accessible": True}
+            }
+        }]
+        with self.assertRaises(ValueError):
+            verificar(plan, "nuevo")
+
+
+    def test_estructura_vacia_permitida(self):
+        plan = self.plan(["update"])
+        plan["resource_changes"][0]["change"]["after_unknown"] = {
+            "environment": [{"variables": {}}],
+            "last_modified": True
+        }
+        self.assertEqual(
+            verificar(plan, "nuevo"),
+            "update:anterior:nuevo"
+        )
+
+    def test_desconocido_anidado_bloqueado(self):
+        plan = self.plan(["update"])
+        plan["resource_changes"][0]["change"]["after_unknown"] = {
+            "environment": [{"variables": True}]
+        }
+        with self.assertRaises(ValueError):
+            verificar(plan, "nuevo")
+
+
 if __name__ == "__main__":
     unittest.main()

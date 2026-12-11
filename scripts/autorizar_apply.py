@@ -9,6 +9,14 @@ RECURSO = "module.services.aws_lambda_function.notifications"
 CAMPOS = {"source_code_hash", "last_modified"}
 
 
+def contiene_desconocido(valor):
+    if isinstance(valor, dict):
+        return any(contiene_desconocido(v) for v in valor.values())
+    if isinstance(valor, list):
+        return any(contiene_desconocido(v) for v in valor)
+    return valor is not False and valor is not None
+
+
 def verificar(plan, hash_zip):
     if not str(plan.get("format_version", "")).startswith("1."):
         raise ValueError("Formato desconocido")
@@ -52,7 +60,7 @@ def verificar(plan, hash_zip):
 
         desconocidos = {
             k for k, v in cambio.get("after_unknown", {}).items()
-            if v
+            if contiene_desconocido(v)
         }
 
         if not (campos | desconocidos) <= CAMPOS:
@@ -73,8 +81,30 @@ def verificar(plan, hash_zip):
         return f"noop:{hash_zip}"
 
     for drift in plan.get("resource_drift", []):
-        if drift["change"]["actions"] != ["no-op"]:
-            raise ValueError("Cambios externos detectados")
+        cambio = drift["change"]
+
+        if cambio["actions"] == ["no-op"]:
+            continue
+
+        antes = cambio.get("before")
+        despues = cambio.get("after")
+
+        if (
+            drift.get("address") == "module.application.aws_db_instance.main"
+            and cambio["actions"] == ["update"]
+            and isinstance(antes, dict)
+            and isinstance(despues, dict)
+            and antes.keys() == despues.keys()
+        ):
+            campos = {
+                k for k in antes
+                if antes[k] != despues[k]
+            }
+
+            if campos == {"latest_restorable_time"}:
+                continue
+
+        raise ValueError("Cambios externos detectados")
 
     if len(cambios) != 1:
         raise ValueError("Cantidad de cambios no permitida")

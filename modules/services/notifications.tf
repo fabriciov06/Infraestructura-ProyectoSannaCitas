@@ -49,9 +49,11 @@ resource "aws_iam_role_policy" "lambda" {
 }
 
 data "archive_file" "lambda" {
-  type        = "zip"
-  source_file = "${path.module}/../../lambda/index.js"
-  output_path = "${path.root}/lambda_function.zip"
+  type                    = "zip"
+  source_content          = replace(file("${path.module}/../../lambda/index.js"), "\r\n", "\n")
+  source_content_filename = "index.js"
+  output_file_mode        = "0644"
+  output_path             = "${path.root}/lambda_function.zip"
 }
 
 resource "aws_lambda_function" "notifications" {

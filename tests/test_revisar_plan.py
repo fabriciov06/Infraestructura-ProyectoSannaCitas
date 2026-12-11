@@ -110,5 +110,27 @@ class TestRevisarPlan(unittest.TestCase):
         )
 
 
+    def test_resumen_no_expone_valores(self):
+        resultado = self.ejecutar_plan(
+            [],
+            resource_changes=[
+                {
+                    "type": "aws_lambda_function",
+                    "name": "notifications",
+                    "change": {
+                        "actions": ["update"],
+                        "before": {"source_code_hash": "valor_privado_1"},
+                        "after": {"source_code_hash": "valor_privado_2"},
+                    },
+                }
+            ],
+        )
+
+        self.assertEqual(resultado.returncode, 0)
+        self.assertIn("aws_lambda_function.notifications", resultado.stdout)
+        self.assertIn("source_code_hash", resultado.stdout)
+        self.assertNotIn("valor_privado_1", resultado.stdout)
+        self.assertNotIn("valor_privado_2", resultado.stdout)
+
 if __name__ == "__main__":
     unittest.main()

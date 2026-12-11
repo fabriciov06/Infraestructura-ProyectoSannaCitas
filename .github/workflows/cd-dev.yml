@@ -1,4 +1,4 @@
-
+﻿
 name: CD SannaCitas DEV
 
 on:
@@ -81,7 +81,7 @@ jobs:
 
           test "$(terraform workspace show)" = default
 
-      - name: Validar infraestructura
+      - name: Validar infraestructura CD
         run: terraform validate -no-color
 
       - name: Generar plan DEV
@@ -130,4 +130,29 @@ jobs:
               ;;
           esac
 
-          echo "No se ejecuto Terraform Apply." >> "$GITHUB_STEP_SUMMARY"
+
+          resumen=$(terraform show -json "$plan" | jq -r '
+            [
+              ([.resource_changes[]? | select(.change.actions | index("create"))] | length),
+              ([.resource_changes[]? | select(.change.actions | index("update"))] | length),
+              ([.resource_changes[]? | select(.change.actions | index("delete"))] | length)
+            ] | @tsv
+          ')
+
+          read -r altas cambios bajas <<< "$resumen"
+
+          {
+            echo "### Resumen de cambios"
+            echo "| Accion | Cantidad |"
+            echo "|---|---:|"
+            echo "| Crear | $altas |"
+            echo "| Modificar | $cambios |"
+            echo "| Eliminar | $bajas |"
+            echo ""
+            echo "No se ejecuto Terraform Apply."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$bajas" -gt 0 ]; then
+            echo "::error::El plan contiene eliminaciones o reemplazos. Se requiere revision."
+            exit 1
+          fi

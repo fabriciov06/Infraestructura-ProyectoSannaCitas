@@ -151,8 +151,9 @@ El Apply automatizado tiene alcance limitado al
 codigo de Lambda. Otros cambios de infraestructura
 requieren revision y permisos especificos.
 
-PROD se encuentra definido mediante Terraform,
-pero no ha sido desplegado.
+PROD academico fue desplegado y validado mediante Terraform.
+Consultar [despliegue PROD](despliegue-prod.md).
+Su integracion al pipeline CD permanece pendiente.
 
 El portal es una demostracion academica y no debe
 procesar datos clinicos reales.

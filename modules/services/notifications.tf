@@ -14,7 +14,8 @@ resource "aws_cloudwatch_log_group" "lambda" {
 }
 
 resource "aws_iam_role" "lambda" {
-  name = "${var.prefix}-lambda-role"
+  permissions_boundary = var.permissions_boundary_arn
+  name                 = "${var.prefix}-lambda-role"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{

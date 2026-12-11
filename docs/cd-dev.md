@@ -68,3 +68,84 @@ habilitar el workflow y comprobar su ejecucion real.
 
 El despliegue mediante Terraform Apply todavia no
 esta automatizado.
+
+
+
+## Pruebas automatizadas
+
+El script scripts/revisar_plan.py analiza el plan
+Terraform en formato JSON y valida las operaciones
+antes de permitir que finalice correctamente el pipeline.
+
+Las pruebas se encuentran en:
+
+tests/test_revisar_plan.py
+
+### Ejecucion local
+
+Se utiliza Python 3.13.
+
+```bash
+python -m unittest discover -s tests -p "test_revisar_plan.py" -v
+```
+
+### Resultados obtenidos
+
+| Prueba | Resultado |
+|---|---|
+| Plan sin cambios | OK |
+| Creacion permitida | OK |
+| Actualizacion permitida | OK |
+| Lectura permitida | OK |
+| Eliminacion bloqueada | OK |
+| Reemplazo bloqueado | OK |
+| Reemplazo inverso bloqueado | OK |
+| Plan incompleto | OK |
+| Plan con errores | OK |
+| Formato incompatible | OK |
+| Recursos invalidos | OK |
+| Accion malformada | OK |
+| Accion desconocida | OK |
+| Eliminacion del estado | OK |
+
+- Total de pruebas: 14.
+- Pruebas aprobadas: 14.
+- Pruebas fallidas: 0.
+- Tiempo de ejecucion local: 1.375 segundos.
+
+Las pruebas utilizan planes simulados y no requieren
+credenciales ni acceso a AWS.
+
+## Procedimiento de activacion
+
+1. Aprobar e integrar el Pull Request en development.
+2. Configurar un rol IAM exclusivo para planificacion.
+3. Autorizar el entorno protegido dev-sebastian.
+4. Configurar las variables y secretos requeridos.
+5. Establecer AWS_PLAN_ENABLED_SEBASTIAN en true.
+6. Ejecutar el workflow mediante un push autorizado
+   a development.
+7. Aprobar la ejecucion del entorno protegido.
+8. Revisar el resumen generado por GitHub Actions.
+
+## Criterios de aceptacion
+
+- Autenticacion OIDC exitosa.
+- Conexion correcta con el backend remoto S3.
+- Validacion satisfactoria de Terraform.
+- Generacion del resumen de cambios.
+- Bloqueo de operaciones destructivas.
+- Ausencia de credenciales en el repositorio.
+- Ausencia de modificaciones en la infraestructura AWS.
+
+## Consideraciones finales
+
+La logica de validacion ha sido comprobada mediante
+14 pruebas unitarias locales.
+
+La ejecucion real del pipeline requiere autorizacion
+del propietario de la cuenta AWS.
+
+No se debe habilitar Terraform Apply hasta completar
+la revision de permisos, aprobaciones y controles
+de despliegue.

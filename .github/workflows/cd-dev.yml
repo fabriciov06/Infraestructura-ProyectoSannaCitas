@@ -1,0 +1,138 @@
+
+name: CD SannaCitas DEV
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - development
+
+permissions: {}
+
+concurrency:
+  group: sannacitas-cd-dev
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Planificar infraestructura DEV
+
+    if: github.ref == 'refs/heads/development' && vars.AWS_PLAN_ENABLED_SEBASTIAN == 'true'
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    environment: dev-sebastian
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      TF_IN_AUTOMATION: "true"
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID_SEBASTIAN }}
+      TF_STATE_BUCKET: ${{ vars.AWS_TFSTATE_BUCKET_SEBASTIAN }}
+      TF_STATE_KEY: sannacitas/dev/terraform.tfstate
+      DEV_IMAGE_TAG: ${{ vars.DEV_IMAGE_TAG }}
+
+    steps:
+      - name: Obtener codigo
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.14.6"
+          terraform_wrapper: false
+
+      - name: Autenticar con AWS mediante OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: us-east-2
+          allowed-account-ids: "872857212434"
+          role-session-name: SannaCitasPlanDev
+          role-duration-seconds: 900
+
+      - name: Verificar cuenta y estado remoto
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test "$AWS_ACCOUNT_ID" = "872857212434"
+          test "$TF_STATE_BUCKET" = "sannacitas-tfstate-872857212434"
+          test "$(aws sts get-caller-identity --query Account --output text)" = "$AWS_ACCOUNT_ID"
+
+          aws s3api head-object \
+            --bucket "$TF_STATE_BUCKET" \
+            --key "$TF_STATE_KEY" \
+            --expected-bucket-owner "$AWS_ACCOUNT_ID" \
+            > /dev/null
+
+      - name: Inicializar Terraform
+        shell: bash
+        run: |
+          terraform init -reconfigure -input=false \
+            -backend-config="bucket=$TF_STATE_BUCKET" \
+            -backend-config="region=us-east-2" \
+            -backend-config="key=$TF_STATE_KEY"
+
+          test "$(terraform workspace show)" = default
+
+      - name: Validar infraestructura CD
+        run: terraform validate -no-color
+
+      - name: Generar plan DEV
+        shell: bash
+        env:
+          TF_VAR_sender_email: ${{ secrets.DEV_SENDER_EMAIL }}
+          TF_VAR_operations_email: ${{ secrets.DEV_OPERATIONS_EMAIL }}
+        run: |
+          set -euo pipefail
+
+          test -n "$DEV_IMAGE_TAG"
+          test -n "$TF_VAR_sender_email"
+          test -n "$TF_VAR_operations_email"
+
+          plan="$RUNNER_TEMP/sannacitas-dev.tfplan"
+          log="$RUNNER_TEMP/terraform-plan.log"
+
+          trap 'rm -f "$plan" "$log"' EXIT
+
+          resultado=0
+
+          terraform plan -input=false \
+            -no-color \
+            -lock-timeout=60s \
+            -var-file=dev.tfvars \
+            -var-file=demo.tfvars \
+            -var="app_image_tag=$DEV_IMAGE_TAG" \
+            -var="enable_cloudfront_dev=true" \
+            -var="enable_notifications=true" \
+            -var="monthly_budget_usd=10" \
+            -detailed-exitcode \
+            -out="$plan" > "$log" 2>&1 || resultado=$?
+
+          echo "## Plan de infraestructura DEV" >> "$GITHUB_STEP_SUMMARY"
+
+          case "$resultado" in
+            0)
+              echo "Sin cambios pendientes." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            2)
+              echo "Se detectaron cambios que requieren revision." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo "::error::No se pudo generar el plan Terraform. Revisar permisos y configuracion."
+              exit 1
+              ;;
+          esac
+
+
+
+          if ! terraform show -json "$plan" | python3 scripts/revisar_plan.py >> "$GITHUB_STEP_SUMMARY"; then
+            echo "::error::El plan contiene cambios inseguros o invalidos."
+            exit 1
+          fi

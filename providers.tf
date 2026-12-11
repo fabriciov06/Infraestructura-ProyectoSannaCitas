@@ -24,7 +24,7 @@ provider "aws" {
       Entorno         = var.entorno
       ProyectoEntorno = "sannacitas-${var.entorno}"
       Service         = "SannaCitas"
-      Environment     = var.entorno == "prod" ? "Prod" : "Dev"
+      Environment     = var.entorno == "prod" ? "Prod" : (var.entorno == "qa" ? "QA" : "Dev")
     }
   }
 }

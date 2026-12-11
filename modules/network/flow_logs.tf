@@ -17,7 +17,8 @@ resource "aws_cloudwatch_log_group" "vpc_flow" {
 # Rol exclusivo para la entrega de registros de la VPC.
 
 resource "aws_iam_role" "vpc_flow_logs" {
-  name = "${var.prefix}-vpc-flow-logs"
+  permissions_boundary = var.permissions_boundary_arn
+  name                 = "${var.prefix}-vpc-flow-logs"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

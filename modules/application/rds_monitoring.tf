@@ -5,7 +5,8 @@
 data "aws_caller_identity" "rds_monitoring" {}
 
 resource "aws_iam_role" "rds_monitoring" {
-  name = "${var.prefix}-rds-monitoring"
+  permissions_boundary = var.permissions_boundary_arn
+  name                 = "${var.prefix}-rds-monitoring"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

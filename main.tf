@@ -8,8 +8,8 @@ locals {
 resource "terraform_data" "configuration" {
   lifecycle {
     precondition {
-      condition     = contains(["dev", "prod"], var.entorno)
-      error_message = "El entorno debe ser dev o prod."
+      condition     = contains(["dev", "qa", "prod"], var.entorno)
+      error_message = "El entorno debe ser dev, qa o prod."
     }
     precondition {
       condition     = (var.domain_name == "") == (var.hosted_zone_id == "")
@@ -35,58 +35,61 @@ resource "terraform_data" "configuration" {
 }
 
 module "network" {
-  source           = "./modules/network"
-  prefix           = local.prefijo
-  region           = var.aws_region
-  production       = local.produccion
-  app_port         = var.app_port
-  https            = local.usar_https
-  domain_name      = var.domain_name
-  hosted_zone_id   = var.hosted_zone_id
-  logs_kms_key_arn = aws_kms_key.logs.arn
-  depends_on       = [terraform_data.configuration]
+  permissions_boundary_arn = var.entorno == "qa" ? var.permissions_boundary_arn : null
+  source                   = "./modules/network"
+  prefix                   = local.prefijo
+  region                   = var.aws_region
+  production               = local.produccion
+  app_port                 = var.app_port
+  https                    = local.usar_https
+  domain_name              = var.domain_name
+  hosted_zone_id           = var.hosted_zone_id
+  logs_kms_key_arn         = aws_kms_key.logs.arn
+  depends_on               = [terraform_data.configuration]
 }
 
 module "services" {
-  source               = "./modules/services"
-  prefix               = local.prefijo
-  sender_email         = var.sender_email
-  operations_email     = var.operations_email
-  enable_notifications = var.enable_notifications
-  monthly_budget_usd   = var.monthly_budget_usd
-  alb_arn_suffix       = module.network.alb_arn_suffix
-  target_arn_suffix    = module.network.target_arn_suffix
-  logs_kms_key_arn     = aws_kms_key.logs.arn
-  region               = var.aws_region
+  permissions_boundary_arn = var.entorno == "qa" ? var.permissions_boundary_arn : null
+  source                   = "./modules/services"
+  prefix                   = local.prefijo
+  sender_email             = var.sender_email
+  operations_email         = var.operations_email
+  enable_notifications     = var.enable_notifications
+  monthly_budget_usd       = var.monthly_budget_usd
+  alb_arn_suffix           = module.network.alb_arn_suffix
+  target_arn_suffix        = module.network.target_arn_suffix
+  logs_kms_key_arn         = aws_kms_key.logs.arn
+  region                   = var.aws_region
 }
 
 module "application" {
-  source               = "./modules/application"
-  prefix               = local.prefijo
-  region               = var.aws_region
-  production           = local.produccion
-  app_subnet_ids       = module.network.app_subnet_ids
-  db_subnet_ids        = module.network.db_subnet_ids
-  app_sg_id            = module.network.app_sg_id
-  db_sg_id             = module.network.db_sg_id
-  target_group_arn     = module.network.target_group_arn
-  queue_arn            = module.services.queue_arn
-  queue_url            = module.services.queue_url
-  app_port             = var.app_port
-  app_image_tag        = var.app_image_tag
-  deploy_app           = var.deploy_app
-  app_db_secret_arn    = var.app_db_secret_arn
-  task_cpu             = var.task_cpu
-  task_memory          = var.task_memory
-  min_tasks            = var.min_tasks
-  max_tasks            = var.max_tasks
-  enable_scaling       = var.enable_scaling
-  db_instance_class    = var.db_instance_class
-  db_multi_az          = var.db_multi_az
-  db_backup_days       = var.db_backup_days
-  enable_notifications = var.enable_notifications
-  sns_topic_arn        = module.services.sns_topic_arn
-  logs_kms_key_arn     = aws_kms_key.logs.arn
+  permissions_boundary_arn = var.entorno == "qa" ? var.permissions_boundary_arn : null
+  source                   = "./modules/application"
+  prefix                   = local.prefijo
+  region                   = var.aws_region
+  production               = local.produccion
+  app_subnet_ids           = module.network.app_subnet_ids
+  db_subnet_ids            = module.network.db_subnet_ids
+  app_sg_id                = module.network.app_sg_id
+  db_sg_id                 = module.network.db_sg_id
+  target_group_arn         = module.network.target_group_arn
+  queue_arn                = module.services.queue_arn
+  queue_url                = module.services.queue_url
+  app_port                 = var.app_port
+  app_image_tag            = var.app_image_tag
+  deploy_app               = var.deploy_app
+  app_db_secret_arn        = var.app_db_secret_arn
+  task_cpu                 = var.task_cpu
+  task_memory              = var.task_memory
+  min_tasks                = var.min_tasks
+  max_tasks                = var.max_tasks
+  enable_scaling           = var.enable_scaling
+  db_instance_class        = var.db_instance_class
+  db_multi_az              = var.db_multi_az
+  db_backup_days           = var.db_backup_days
+  enable_notifications     = var.enable_notifications
+  sns_topic_arn            = module.services.sns_topic_arn
+  logs_kms_key_arn         = aws_kms_key.logs.arn
 }
 
 

@@ -35,7 +35,8 @@ resource "aws_cloudwatch_log_group" "rendimiento" {
 # ============================================================
 
 resource "aws_iam_role" "execution" {
-  name = "${var.prefix}-ecs-execution"
+  permissions_boundary = var.permissions_boundary_arn
+  name                 = "${var.prefix}-ecs-execution"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -74,8 +75,9 @@ resource "aws_iam_role_policy" "read_secret" {
 # ============================================================
 
 resource "aws_iam_role" "task" {
-  name               = "${var.prefix}-ecs-task"
-  assume_role_policy = aws_iam_role.execution.assume_role_policy
+  permissions_boundary = var.permissions_boundary_arn
+  name                 = "${var.prefix}-ecs-task"
+  assume_role_policy   = aws_iam_role.execution.assume_role_policy
 }
 
 resource "aws_iam_role_policy" "send_queue" {

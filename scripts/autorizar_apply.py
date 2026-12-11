@@ -19,9 +19,6 @@ def verificar(plan, hash_zip):
     if plan.get("deferred_changes") or plan.get("action_invocations"):
         raise ValueError("Operaciones adicionales no permitidas")
 
-    for drift in plan.get("resource_drift", []):
-        if drift["change"]["actions"] != ["no-op"]:
-            raise ValueError("Cambios externos detectados")
 
     for output in plan.get("output_changes", {}).values():
         if output["actions"] != ["no-op"]:
@@ -70,7 +67,14 @@ def verificar(plan, hash_zip):
         cambios.append(antes["source_code_hash"])
 
     if not cambios:
+        if plan.get("resource_drift"):
+            print("Aviso: diferencias de estado detectadas. No se ejecutara Apply.",
+                  file=sys.stderr)
         return f"noop:{hash_zip}"
+
+    for drift in plan.get("resource_drift", []):
+        if drift["change"]["actions"] != ["no-op"]:
+            raise ValueError("Cambios externos detectados")
 
     if len(cambios) != 1:
         raise ValueError("Cantidad de cambios no permitida")

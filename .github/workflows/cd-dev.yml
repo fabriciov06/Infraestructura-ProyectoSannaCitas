@@ -22,6 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
+    outputs:
+      autorizacion: ${{ steps.plan_dev.outputs.autorizacion }}
+
     environment: dev-sebastian
 
     permissions:
@@ -85,6 +88,7 @@ jobs:
         run: terraform validate -no-color
 
       - name: Generar plan DEV
+        id: plan_dev
         shell: bash
         env:
           TF_VAR_sender_email: ${{ secrets.DEV_SENDER_EMAIL }}
@@ -136,3 +140,162 @@ jobs:
             echo "::error::El plan contiene cambios inseguros o invalidos."
             exit 1
           fi
+
+          if autorizacion=$(terraform show -json "$plan" | python3 scripts/autorizar_apply.py lambda_function.zip); then
+            echo "autorizacion=$autorizacion" >> "$GITHUB_OUTPUT"
+            echo "Plan elegible para Apply protegido." >> "$GITHUB_STEP_SUMMARY"
+            echo "Autorizacion: $autorizacion" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Plan fuera del alcance de Apply automatico." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  apply:
+    name: Aplicar infraestructura DEV
+    needs: plan
+
+    if: github.ref == 'refs/heads/development' && needs.plan.outputs.autorizacion != ''
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: dev-sebastian-apply
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      TF_IN_AUTOMATION: "true"
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID_SEBASTIAN }}
+      TF_STATE_BUCKET: ${{ vars.AWS_TFSTATE_BUCKET_SEBASTIAN }}
+      TF_STATE_KEY: sannacitas/dev/terraform.tfstate
+      DEV_IMAGE_TAG: ${{ vars.DEV_IMAGE_TAG }}
+      AUTORIZACION: ${{ needs.plan.outputs.autorizacion }}
+
+    steps:
+      - name: Obtener codigo
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.14.6"
+          terraform_wrapper: false
+
+      - name: Autenticar rol Apply mediante OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: us-east-2
+          allowed-account-ids: "872857212434"
+          role-session-name: SannaCitasApplyDev
+          role-duration-seconds: 900
+
+      - name: Inicializar y validar Terraform
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test "$AWS_ACCOUNT_ID" = "872857212434"
+          test "$TF_STATE_BUCKET" = "sannacitas-tfstate-872857212434"
+          test "$(aws sts get-caller-identity --query Account --output text)" = "$AWS_ACCOUNT_ID"
+
+          aws s3api head-object \
+            --bucket "$TF_STATE_BUCKET" \
+            --key "$TF_STATE_KEY" \
+            --expected-bucket-owner "$AWS_ACCOUNT_ID" \
+            > /dev/null
+
+          terraform init -reconfigure -input=false \
+            -backend-config="bucket=$TF_STATE_BUCKET" \
+            -backend-config="region=us-east-2" \
+            -backend-config="key=$TF_STATE_KEY"
+
+          test "$(terraform workspace show)" = default
+          terraform validate -no-color
+
+      - name: Verificar y aplicar plan autorizado
+        shell: bash
+        env:
+          TF_VAR_sender_email: ${{ secrets.DEV_SENDER_EMAIL }}
+          TF_VAR_operations_email: ${{ secrets.DEV_OPERATIONS_EMAIL }}
+        run: |
+          set -euo pipefail
+
+          test -n "$DEV_IMAGE_TAG"
+          test -n "$TF_VAR_sender_email"
+          test -n "$TF_VAR_operations_email"
+
+          umask 077
+          plan="$RUNNER_TEMP/sannacitas-apply.tfplan"
+          log="$RUNNER_TEMP/sannacitas-apply.log"
+
+          trap 'rm -f "$plan" "$log"' EXIT
+
+          generar_plan() {
+            terraform plan -input=false \
+              -no-color \
+              -lock-timeout=60s \
+              -var-file=dev.tfvars \
+              -var-file=demo.tfvars \
+              -var="app_image_tag=$DEV_IMAGE_TAG" \
+              -var="enable_cloudfront_dev=true" \
+              -var="enable_notifications=true" \
+              -var="monthly_budget_usd=10" \
+              -detailed-exitcode \
+              -out="$plan" > "$log" 2>&1
+          }
+
+          resultado=0
+          generar_plan || resultado=$?
+
+          if [[ "$resultado" != 0 && "$resultado" != 2 ]]; then
+            echo "::error::No se pudo generar el plan Apply."
+            exit 1
+          fi
+
+          actual=$(terraform show -json "$plan" | python3 scripts/autorizar_apply.py lambda_function.zip)
+
+          if [[ "$actual" != "$AUTORIZACION" ]]; then
+            echo "::error::El cambio ya no coincide con el plan revisado."
+            exit 1
+          fi
+
+          echo "## Despliegue protegido DEV" >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$resultado" == 0 && "$actual" == noop:* ]]; then
+            echo "Sin cambios. No se ejecuto Apply." >> "$GITHUB_STEP_SUMMARY"
+
+          elif [[ "$resultado" == 2 && "$actual" == update:* ]]; then
+            if ! terraform apply -input=false -lock-timeout=60s "$plan" > "$log" 2>&1; then
+              echo "::error::Apply fallo. Revisar el estado desde una sesion autorizada."
+              exit 1
+            fi
+
+            echo "Terraform Apply completado." >> "$GITHUB_STEP_SUMMARY"
+
+            resultado=0
+            generar_plan || resultado=$?
+            test "$resultado" = 0
+
+            echo "Plan posterior sin cambios pendientes." >> "$GITHUB_STEP_SUMMARY"
+
+          else
+            echo "::error::Plan inconsistente con la autorizacion."
+            exit 1
+          fi
+
+          hash_aws=$(aws lambda get-function-configuration \
+            --function-name sannacitas-dev-notificaciones \
+            --query CodeSha256 --output text)
+
+          test "$hash_aws" = "${actual##*:}"
+
+          echo "Hash Lambda verificado correctamente." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verificar disponibilidad API
+        run: |
+          curl --fail --silent --show-error --max-time 30 \
+            https://dnvwbnomf5yk2.cloudfront.net/api/estado \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["api"]=="operativa" and d["base_de_datos"]=="conectada"'

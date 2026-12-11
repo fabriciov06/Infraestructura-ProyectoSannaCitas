@@ -56,7 +56,7 @@ def revisar_plan(plan):
     print()
     print("No se ejecuto Terraform Apply.")
 
-    
+
     print()
     print("### Detalle de recursos afectados")
 

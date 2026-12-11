@@ -15,14 +15,18 @@ SCRIPT = (
 
 class TestRevisarPlan(unittest.TestCase):
 
-    def ejecutar_plan(self, acciones):
+    def ejecutar_plan(self, acciones, **campos):
         plan = {
             "format_version": "1.2",
+            "complete": True,
+            "errored": False,
             "resource_changes": [
                 {"change": {"actions": accion}}
                 for accion in acciones
             ],
         }
+
+        plan.update(campos)
 
         return subprocess.run(
             [sys.executable, str(SCRIPT)],
@@ -63,6 +67,46 @@ class TestRevisarPlan(unittest.TestCase):
             self.ejecutar_plan(
                 [["create", "delete"]]
             ).returncode, 1
+        )
+
+    def test_lectura_permitida(self):
+        self.assertEqual(
+            self.ejecutar_plan([["read"]]).returncode, 0
+        )
+
+    def test_plan_incompleto(self):
+        self.assertEqual(
+            self.ejecutar_plan([], complete=False).returncode, 1
+        )
+
+    def test_plan_con_errores(self):
+        self.assertEqual(
+            self.ejecutar_plan([], errored=True).returncode, 1
+        )
+
+    def test_formato_incompatible(self):
+        self.assertEqual(
+            self.ejecutar_plan([], format_version="2.0").returncode, 1
+        )
+
+    def test_recursos_invalidos(self):
+        self.assertEqual(
+            self.ejecutar_plan([], resource_changes=None).returncode, 1
+        )
+
+    def test_accion_malformada(self):
+        self.assertEqual(
+            self.ejecutar_plan(["create"]).returncode, 1
+        )
+
+    def test_accion_desconocida(self):
+        self.assertEqual(
+            self.ejecutar_plan([["unknown"]]).returncode, 1
+        )
+
+    def test_eliminacion_del_estado(self):
+        self.assertEqual(
+            self.ejecutar_plan([["forget"]]).returncode, 1
         )
 
 

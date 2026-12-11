@@ -1,6 +1,18 @@
 
 import json
+import re
 import sys
+
+
+ACCIONES_VALIDAS = (
+    ["no-op"],
+    ["read"],
+    ["create"],
+    ["update"],
+    ["delete"],
+    ["delete", "create"],
+    ["create", "delete"],
+)
 
 
 def revisar_plan(plan):
@@ -8,21 +20,32 @@ def revisar_plan(plan):
     cambios = 0
     bajas = 0
 
-    if not plan.get("format_version", "").startswith("1."):
-        raise ValueError("Formato de plan no reconocido")
+    if not isinstance(plan, dict):
+        raise ValueError("Plan invalido")
 
-    if plan.get("complete") is False:
-        raise ValueError("El plan esta incompleto")
+    if not re.fullmatch(r"1\.\d+", plan.get("format_version", "")):
+        raise ValueError("Formato no reconocido")
 
-    for recurso in plan.get("resource_changes", []):
+    if plan.get("complete") is not True:
+        raise ValueError("Plan incompleto")
+
+    if plan.get("errored") is not False:
+        raise ValueError("Plan con errores")
+
+    recursos = plan.get("resource_changes")
+
+    if not isinstance(recursos, list):
+        raise ValueError("Lista de recursos invalida")
+
+    for recurso in recursos:
         acciones = recurso["change"]["actions"]
+
+        if acciones not in ACCIONES_VALIDAS:
+            raise ValueError("Operacion no autorizada")
 
         altas += int("create" in acciones)
         cambios += int("update" in acciones)
         bajas += int("delete" in acciones)
-
-        if "forget" in acciones:
-            raise ValueError("El plan elimina recursos del estado")
 
     print("### Resumen de cambios")
     print("| Accion | Cantidad |")

@@ -46,5 +46,21 @@ class TestAutorizarApply(unittest.TestCase):
             verificar(self.plan(["update"]), "incorrecto")
 
 
+    def test_drift_sin_cambios(self):
+        plan = self.plan()
+        plan["resource_drift"] = [
+            {"change": {"actions": ["update"]}}
+        ]
+        self.assertEqual(verificar(plan, "nuevo"), "noop:nuevo")
+
+    def test_drift_con_actualizacion_bloqueada(self):
+        plan = self.plan(["update"])
+        plan["resource_drift"] = [
+            {"change": {"actions": ["update"]}}
+        ]
+        with self.assertRaises(ValueError):
+            verificar(plan, "nuevo")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,8 +8,8 @@ locals {
 resource "terraform_data" "configuration" {
   lifecycle {
     precondition {
-      condition     = contains(["dev", "prod"], var.entorno)
-      error_message = "El entorno debe ser dev o prod."
+      condition     = contains(["dev", "qa", "prod"], var.entorno)
+      error_message = "El entorno debe ser dev, qa o prod."
     }
     precondition {
       condition     = (var.domain_name == "") == (var.hosted_zone_id == "")

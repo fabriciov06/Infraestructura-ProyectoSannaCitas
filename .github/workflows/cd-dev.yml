@@ -1,4 +1,4 @@
-﻿
+
 name: CD SannaCitas DEV
 
 on:
@@ -131,28 +131,8 @@ jobs:
           esac
 
 
-          resumen=$(terraform show -json "$plan" | jq -r '
-            [
-              ([.resource_changes[]? | select(.change.actions | index("create"))] | length),
-              ([.resource_changes[]? | select(.change.actions | index("update"))] | length),
-              ([.resource_changes[]? | select(.change.actions | index("delete"))] | length)
-            ] | @tsv
-          ')
 
-          read -r altas cambios bajas <<< "$resumen"
-
-          {
-            echo "### Resumen de cambios"
-            echo "| Accion | Cantidad |"
-            echo "|---|---:|"
-            echo "| Crear | $altas |"
-            echo "| Modificar | $cambios |"
-            echo "| Eliminar | $bajas |"
-            echo ""
-            echo "No se ejecuto Terraform Apply."
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          if [ "$bajas" -gt 0 ]; then
-            echo "::error::El plan contiene eliminaciones o reemplazos. Se requiere revision."
+          if ! terraform show -json "$plan" | python3 scripts/revisar_plan.py >> "$GITHUB_STEP_SUMMARY"; then
+            echo "::error::El plan contiene cambios inseguros o invalidos."
             exit 1
           fi

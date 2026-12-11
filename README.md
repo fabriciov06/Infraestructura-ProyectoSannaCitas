@@ -49,7 +49,15 @@ terraform init -backend=false
 terraform validate
 ```
 
-No hay pipelines ni despliegues automáticos en development. Checkov e Infracost se incorporarán después de validar la base.
+El proyecto dispone de pipelines CI/CD en development con Terraform, Python, Checkov, Infracost, Docker y pruebas de integracion.
+
+El despliegue automatizado del codigo Lambda en DEV fue validado mediante autenticacion OIDC, roles IAM independientes y doble aprobacion humana.
+
+Consultar [documentacion del pipeline CI/CD](docs/cd-dev.md).
+
+El analisis Checkov es informativo y no certifica el cumplimiento completo de seguridad.
+
+PROD esta definido mediante Terraform, pero no se encuentra desplegado.
 
 ## Estado remoto y planificación
 

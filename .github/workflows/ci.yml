@@ -1,0 +1,385 @@
+
+name: CI SannaCitas
+
+on:
+  push:
+    branches:
+      - development
+
+  pull_request:
+    branches:
+      - development
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+
+  terraform:
+    name: Validar infraestructura
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+
+      - name: Obtener codigo
+        uses: actions/checkout@v6
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.14.6"
+          terraform_wrapper: false
+
+      - name: Verificar formato
+        run: terraform fmt -check -recursive
+
+      - name: Inicializar Terraform
+        run: terraform init -backend=false -input=false
+
+      - name: Validar configuracion
+        run: terraform validate -no-color
+
+  python:
+    name: Validar aplicacion Python
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+
+      - name: Obtener codigo
+        uses: actions/checkout@v6
+
+      - name: Configurar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Verificar sintaxis
+        run: python -m compileall -q backend tests
+
+      - name: Ejecutar pruebas unitarias
+        env:
+          PYTHONPATH: backend
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+
+  checkov:
+    name: Analizar seguridad con Checkov
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    needs:
+      - terraform
+
+    steps:
+
+      - name: Obtener codigo
+        uses: actions/checkout@v6
+
+      - name: Configurar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Instalar Checkov
+        run: pip install checkov==3.2.524
+
+      - name: Analizar infraestructura Terraform
+        run: |
+          checkov -d . \
+            --framework terraform \
+            --compact \
+            --soft-fail \
+            -o cli \
+            -o json \
+            --output-file-path console,checkov-results.json
+
+      - name: Guardar reporte de seguridad
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: reporte-checkov
+          path: checkov-results.json
+          retention-days: 30
+          if-no-files-found: error
+
+  infracost:
+    name: Estimar costos con Infracost
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    needs:
+      - terraform
+
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+
+    steps:
+
+      - name: Obtener codigo
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Instalar Infracost
+        env:
+          INFRACOST_VERSION: v2.24.0
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/infracost/cli/main/scripts/install.sh -o "$RUNNER_TEMP/install-infracost.sh"
+          sh "$RUNNER_TEMP/install-infracost.sh"
+          infracost --version
+
+      - name: Estimar costos de infraestructura
+        env:
+          INFRACOST_CLI_AUTHENTICATION_TOKEN: ${{ secrets.INFRACOST_CLI_AUTHENTICATION_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -z "$INFRACOST_CLI_AUTHENTICATION_TOKEN" ]; then
+            echo "::error::No se ha configurado el token de Infracost."
+            exit 1
+          fi
+
+          mkdir -p reportes-costos
+
+          resultado="$RUNNER_TEMP/infracost-resultados.json"
+
+          timeout --signal=INT --kill-after=15s 600s \
+            infracost scan --json > "$resultado"
+
+          test -s "$resultado"
+
+          python3 -m json.tool "$resultado" > /dev/null
+
+          infracost inspect --file "$resultado" --summary --no-color \
+            | tee reportes-costos/proyectos.txt
+
+          for escenario in SannaCitas-DEV SannaCitas-PROD-HTTPS SannaCitas-PROD-MAX; do
+
+            infracost inspect --file "$resultado" \
+              --project "$escenario" --summary --no-color \
+              | tee "reportes-costos/$escenario-resumen.txt"
+
+            infracost inspect --file "$resultado" \
+              --project "$escenario" --group-by resource --no-color \
+              > "reportes-costos/$escenario-recursos.txt"
+
+            infracost inspect --file "$resultado" \
+              --project "$escenario" --failing --no-color \
+              > "reportes-costos/$escenario-hallazgos.txt"
+
+          done
+
+      - name: Publicar resumen de costos
+        run: |
+          {
+            echo "## Estimacion de costos SannaCitas"
+            echo ""
+            echo "Escenarios alternativos. Los costos no deben sumarse."
+            echo ""
+            echo '```text'
+            cat reportes-costos/proyectos.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar reporte de costos
+        uses: actions/upload-artifact@v6
+        with:
+          name: reporte-infracost
+          path: reportes-costos/
+          retention-days: 30
+          if-no-files-found: error
+
+  docker:
+    name: Construir imagen Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    needs:
+      - terraform
+      - python
+      - checkov
+
+    steps:
+
+      - name: Obtener codigo
+        uses: actions/checkout@v6
+
+      - name: Construir imagen SannaCitas
+        run: docker build -t sannacitas-app:ci .
+
+  integration:
+    name: Ejecutar pruebas de integracion
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    needs:
+      - docker
+
+    steps:
+
+      - name: Obtener codigo
+        uses: actions/checkout@v6
+
+      - name: Configurar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Construir imagen para pruebas
+        run: docker build -t sannacitas-app:integration .
+
+      - name: Preparar entorno de integracion
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          DB_PASSWORD="$(python -c 'import secrets; print(secrets.token_hex(24))')"
+
+          echo "::add-mask::$DB_PASSWORD"
+
+          export DB_PASSWORD
+          export POSTGRES_PASSWORD="$DB_PASSWORD"
+
+          docker network create sannacitas-net
+
+          docker run -d \
+            --name sannacitas-db \
+            --network sannacitas-net \
+            -e POSTGRES_DB=sannacitas \
+            -e POSTGRES_USER=sannaadmin \
+            -e POSTGRES_PASSWORD \
+            postgres:16
+
+          echo "Esperando disponibilidad de PostgreSQL..."
+
+          for intento in $(seq 1 60); do
+            if docker exec sannacitas-db \
+              pg_isready -h 127.0.0.1 \
+              -U sannaadmin -d sannacitas; then
+              break
+            fi
+
+            sleep 2
+          done
+
+          docker exec sannacitas-db \
+            pg_isready -h 127.0.0.1 \
+            -U sannaadmin -d sannacitas
+
+          docker run -d \
+            --name sannacitas-app \
+            --network sannacitas-net \
+            -p 127.0.0.1:8080:8080 \
+            -e APP_ENV=dev \
+            -e APP_PORT=8080 \
+            -e DB_HOST=sannacitas-db \
+            -e DB_PORT=5432 \
+            -e DB_NAME=sannacitas \
+            -e DB_USER=sannaadmin \
+            -e DB_PASSWORD \
+            -e DB_SSLMODE=disable \
+            -e NOTIFICATIONS_ENABLED=false \
+            sannacitas-app:integration
+
+      - name: Verificar disponibilidad de la API
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for intento in $(seq 1 60); do
+            if curl --fail --silent \
+              --max-time 5 \
+              http://localhost:8080/api/estado; then
+
+              echo ""
+              echo "API disponible correctamente."
+              exit 0
+
+            fi
+
+            sleep 2
+          done
+
+          echo "::error::La API no esta disponible."
+          exit 1
+
+      - name: Ejecutar pruebas funcionales
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p reportes-integracion
+
+          python tests/integration_api.py 2>&1 \
+            | tee reportes-integracion/resultados.txt
+      - name: Ejecutar pruebas de rendimiento con k6
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p reportes-k6
+
+          PERFIL=smoke
+
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            PERFIL=carga
+          fi
+
+          echo "Perfil seleccionado: $PERFIL"
+
+          docker run --rm \
+            --network sannacitas-net \
+            --user "$(id -u):$(id -g)" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/tests/k6,target=/scripts,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/reportes-k6,target=/reportes" \
+            -e PERFIL="$PERFIL" \
+            -e BASE_URL=http://sannacitas-app:8080 \
+            grafana/k6:1.4.0 run \
+            --summary-export=/reportes/k6-resumen.json \
+            /scripts/carga.js 2>&1 \
+            | tee reportes-k6/resultados.txt
+
+      - name: Guardar reporte de rendimiento
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: reporte-k6
+          path: reportes-k6/
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Recopilar registros de contenedores
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p reportes-integracion
+
+          docker logs sannacitas-app \
+            > reportes-integracion/aplicacion.log 2>&1 || true
+
+          docker logs sannacitas-db \
+            > reportes-integracion/postgresql.log 2>&1 || true
+
+      - name: Guardar reporte de integracion
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: reporte-integracion
+          path: reportes-integracion/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Limpiar entorno de pruebas
+        if: always()
+        shell: bash
+        run: |
+          docker rm -f -v sannacitas-app sannacitas-db || true
+          docker network rm sannacitas-net || true

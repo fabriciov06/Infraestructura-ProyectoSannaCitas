@@ -1,0 +1,45 @@
+
+name: Validar autenticacion AWS Sebastian
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - development
+    paths:
+      - '.github/workflows/aws-auth-sebastian.yml'
+
+permissions: {}
+
+jobs:
+  autenticar:
+    name: Verificar conexion OIDC Sebastian
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    if: github.ref == 'refs/heads/development'
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Obtener credenciales temporales AWS
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN_SEBASTIAN }}
+          aws-region: us-east-2
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID_SEBASTIAN }}
+          role-session-name: SannaCitasSebastian
+          role-duration-seconds: 900
+
+      - name: Verificar identidad AWS
+        run: aws sts get-caller-identity
+
+      - name: Publicar resultado
+        run: |
+          echo "## Autenticacion AWS mediante OIDC" >> "$GITHUB_STEP_SUMMARY"
+          echo "Conexion establecida correctamente." >> "$GITHUB_STEP_SUMMARY"
+          echo "Cuenta AWS Sebastian." >> "$GITHUB_STEP_SUMMARY"
+          echo "Region: us-east-2" >> "$GITHUB_STEP_SUMMARY"
+          echo "No se aprovisionaron recursos." >> "$GITHUB_STEP_SUMMARY"

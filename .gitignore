@@ -1,18 +1,28 @@
-# Archivos locales de Terraform
-**/.terraform/*
-*.terraform.lock.hcl
 
-# Archivos de estado y planes (¡Peligroso subirlos!)
+**/.terraform/*
 *.tfstate
 *.tfstate.*
 *.tfplan
 crash.log
 crash.*.log
-
-# Configuración del backend local (si se crea de forma local)
 backend.hcl
-
-# Configuraciones de tu editor IntelliJ
+*.backend.hcl
+*.local.tfvars
+*.auto.tfvars
+*.auto.tfvars.json
+lambda_function.zip
 .idea/
 *.iml
 .vscode/
+.env
+
+# Planes JSON para estimar costos (pueden incluir datos sensibles)
+plan-*.json
+
+# Resultados de herramientas locales
+results.xml
+
+# Entorno de Python
+.venv/
+__pycache__/
+*.pyc

@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!backend/
+!backend/servidor.py
+!backend/init_db.py
+!backend/notificaciones.py
+!backend/database.sql
+!backend/seed_dev.sql
+!backend/requirements.txt
+!frontend/
+!frontend/index.html
+!frontend/styles.css
+!frontend/app.js

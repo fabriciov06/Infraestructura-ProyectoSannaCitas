@@ -8,6 +8,21 @@ locals {
 resource "terraform_data" "configuration" {
   lifecycle {
     precondition {
+      condition = !var.prod_academico || (
+        local.produccion &&
+        var.domain_name == "" &&
+        var.hosted_zone_id == "" &&
+        var.db_instance_class == "db.t4g.micro" &&
+        !var.db_multi_az &&
+        var.db_backup_days >= 1 &&
+        var.min_tasks >= 2 &&
+        var.max_tasks >= var.min_tasks &&
+        var.enable_scaling &&
+        var.permissions_boundary_arn != null
+      )
+      error_message = "PROD academico requiere configuracion de demostracion y Boundary IAM."
+    }
+    precondition {
       condition     = contains(["dev", "qa", "prod"], var.entorno)
       error_message = "El entorno debe ser dev, qa o prod."
     }
@@ -16,7 +31,7 @@ resource "terraform_data" "configuration" {
       error_message = "Configura domain_name y hosted_zone_id juntos."
     }
     precondition {
-      condition     = !local.produccion || (local.usar_https && var.db_multi_az && var.db_backup_days >= 7 && var.min_tasks >= 2 && var.max_tasks >= var.min_tasks && var.enable_scaling)
+      condition     = !local.produccion || var.prod_academico || (local.usar_https && var.db_multi_az && var.db_backup_days >= 7 && var.min_tasks >= 2 && var.max_tasks >= var.min_tasks && var.enable_scaling)
       error_message = "Producción requiere HTTPS, RDS Multi-AZ, backups, al menos dos tareas y autoescalado."
     }
     precondition {
@@ -24,7 +39,7 @@ resource "terraform_data" "configuration" {
       error_message = "Configura una identidad SES verificada antes de habilitar notificaciones."
     }
     precondition {
-      condition     = !local.produccion || !var.deploy_app || (var.app_db_secret_arn != "" && var.operations_email != "" && var.monthly_budget_usd != null && var.enable_notifications)
+      condition     = !local.produccion || var.prod_academico || !var.deploy_app || (var.app_db_secret_arn != "" && var.operations_email != "" && var.monthly_budget_usd != null && var.enable_notifications)
       error_message = "Antes de activar ECS en producción configura el usuario de BD, alertas, presupuesto y notificaciones."
     }
     precondition {
@@ -35,7 +50,7 @@ resource "terraform_data" "configuration" {
 }
 
 module "network" {
-  permissions_boundary_arn = var.entorno == "qa" ? var.permissions_boundary_arn : null
+  permissions_boundary_arn = contains(["qa", "prod"], var.entorno) ? var.permissions_boundary_arn : null
   source                   = "./modules/network"
   prefix                   = local.prefijo
   region                   = var.aws_region
@@ -49,7 +64,7 @@ module "network" {
 }
 
 module "services" {
-  permissions_boundary_arn = var.entorno == "qa" ? var.permissions_boundary_arn : null
+  permissions_boundary_arn = contains(["qa", "prod"], var.entorno) ? var.permissions_boundary_arn : null
   source                   = "./modules/services"
   prefix                   = local.prefijo
   sender_email             = var.sender_email
@@ -63,7 +78,7 @@ module "services" {
 }
 
 module "application" {
-  permissions_boundary_arn = var.entorno == "qa" ? var.permissions_boundary_arn : null
+  permissions_boundary_arn = contains(["qa", "prod"], var.entorno) ? var.permissions_boundary_arn : null
   source                   = "./modules/application"
   prefix                   = local.prefijo
   region                   = var.aws_region

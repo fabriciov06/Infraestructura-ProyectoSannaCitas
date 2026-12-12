@@ -57,7 +57,20 @@ Consultar [documentacion del pipeline CI/CD](docs/cd-dev.md).
 
 El analisis Checkov es informativo y no certifica el cumplimiento completo de seguridad.
 
-PROD esta definido mediante Terraform, pero no se encuentra desplegado.
+Los ambientes DEV, QA y PROD academico han sido desplegados en AWS.
+
+PROD academico cuenta con dos tareas ECS Fargate, autoescalado
+de 2 a 4 tareas, PostgreSQL operativo y acceso HTTPS mediante
+Amazon CloudFront.
+
+Consultar [documentacion del despliegue PROD](docs/despliegue-prod.md).
+
+Para planificar el PROD academico operativo se deben utilizar
+prod.tfvars, prod-academico.tfvars y prod-deploy.tfvars, en ese
+orden, sobre el backend independiente de PROD.
+
+La configuracion original de produccion se conserva.
+El CD automatizado de QA y PROD permanece pendiente.
 
 ## Estado remoto y planificación
 
